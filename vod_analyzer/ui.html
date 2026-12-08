@@ -24,6 +24,13 @@ h1 span { color: var(--accent); }
 .spacer { flex: 1; }
 .pill { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
 .pill.on { color: #9be59b; border-color: #2f5a35; }
+.pill.rec { color: var(--red); border-color: #5a2525; font-weight: 600; }
+.pill.warn { color: #f5c26b; border-color: #5a4a20; }
+#envwarn { max-width: 1400px; margin: 0 auto; padding: 0 24px 10px; color: #f5c26b; font-size: 13px; display: none; white-space: pre-line; }
+#envwarn .btn { padding: 1px 8px; font-size: 12px; margin-left: 6px; }
+.btn.rec { color: var(--red); border-color: #5a2525; }
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 14px; z-index: 30; display: none; max-width: 80vw; }
 .btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 .btn:hover { border-color: #444b5a; }
 .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
@@ -161,6 +168,9 @@ table.sess td.n, table.sess th.n { text-align: right; }
     <div class="seg" id="view"><button data-v="clips">Clips</button><button data-v="stats">Stats</button></div>
     <span class="stats" id="stats"></span>
     <span class="spacer"></span>
+    <span class="pill" id="files"></span>
+    <span class="pill" id="obs"></span>
+    <button class="btn" id="obsbtn"></button>
     <span class="pill" id="ai"></span>
     <button class="btn primary" id="rescan">Scan for new recordings</button>
   </div>
@@ -173,8 +183,10 @@ table.sess td.n, table.sess th.n { text-align: right; }
     <input id="f-q" type="search" placeholder="Search notes, killers…">
     <button class="btn" id="toggle-all">Collapse all</button>
   </div>
+  <div id="envwarn"></div>
   <div id="buildlog"></div>
 </header>
+<div id="toast"></div>
 <main id="main"><div class="empty">Loading…</div></main>
 
 <div class="modal" id="modal">
@@ -669,6 +681,63 @@ function restoreHot() {
   const v = $("#player");
   v.addEventListener("loadedmetadata", () => { v.currentTime = h.clip.t; if (h.clip.paused) v.pause(); }, { once: true });
 }
+// ---- recordings found + OBS status (header pills) ----
+const base = f => String(f || "").split(/[\/]/).pop();
+function renderEnv(env) {
+  if (!env) return;
+  const n = env.recordings.length, files = $("#files");
+  files.textContent = n ? `${n} recording${n === 1 ? "" : "s"} found` : "No recordings found";
+  files.className = "pill" + (n ? "" : " warn");
+  files.title = `Looking in ${env.videos_dir} and OBS-named recordings in its folders.\nFolders with recordings: ${env.folders.join(", ")}` +
+    (n ? `\n\n${env.recordings.slice(-15).reverse().join("\n")}${n > 15 ? `\n… and ${n - 15} older` : ""}` : "");
+  const o = env.obs, pill = $("#obs"), warns = [...o.warnings];
+  if (o.recording) {
+    pill.textContent = "● OBS recording"; pill.className = "pill rec";
+    pill.title = `OBS is recording ${o.file || "(file not in its log yet)"}`;
+    if (o.file && !env.recordings.includes(base(o.file)))
+      warns.unshift(`OBS is recording to ${o.file}, which Killcam doesn't see. Start it with --videos-dir pointing at that folder.`);
+  } else if (o.running) {
+    pill.textContent = "OBS open, not recording"; pill.className = "pill";
+    pill.title = "OBS is running but not recording.";
+  } else {
+    pill.textContent = o.settings ? "OBS closed" : "OBS not found"; pill.className = "pill";
+    pill.title = o.settings ? "OBS isn't running." : "OBS isn't running, and no OBS settings were found on this PC.";
+  }
+  if (o.settings) pill.title += `\nRecords to ${o.settings.folder || "?"} as ${o.settings.format || "?"} (profile ${o.settings.profile}).`;
+  // Record / Stop. Starting works without OBS control (Killcam opens OBS already recording);
+  // stopping, or starting while OBS is open, needs OBS control (its WebSocket server).
+  const b = $("#obsbtn"), canCtl = o.control;
+  b.style.display = o.installed ? "" : "none";
+  b.textContent = o.recording ? "■ Stop recording" : "● Record";
+  b.classList.toggle("rec", !o.recording);
+  b.disabled = OBS_BUSY || (o.running && !canCtl);
+  b.title = o.recording ? (canCtl ? "Stop the OBS recording" : "Turn on OBS control to stop recordings from here")
+    : !o.running ? "Open OBS and start recording. It stops by itself when Overwatch closes."
+    : canCtl ? "Start recording in OBS. It stops by itself when Overwatch closes." : "Turn on OBS control to start recordings while OBS is open";
+  let html = warns.map(x => "⚠ " + esc(x)).join("\n");
+  if (o.installed && !canCtl)
+    html += (html ? "\n" : "") + "OBS control is off: Killcam can open OBS already recording, but can't stop a recording or start one while OBS is open." +
+      `<button class="btn" id="obsctl">Turn on OBS control</button>`;
+  const w = $("#envwarn");
+  if (w.dataset.html !== html) { w.innerHTML = html; w.dataset.html = html; }
+  w.style.display = html ? "block" : "none";
+}
+let OBS_BUSY = false, toastTimer = 0;
+function toast(msg) {
+  const t = $("#toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = "none", 6000);
+}
+async function obsAction(what) {
+  OBS_BUSY = true; $("#obsbtn").disabled = true;
+  try {
+    const r = await (await fetch(`/api/${what}`, { method: "POST" })).json();
+    toast(r.message);
+  } catch (e) { toast("Couldn't reach Killcam: " + e.message); }
+  OBS_BUSY = false;
+  try { const s = await (await fetch("/api/build")).json(); renderEnv(s.env); } catch {}
+}
+$("#obsbtn").onclick = () => obsAction($("#obsbtn").textContent.startsWith("■") ? "obs/stop" : "obs/start");
+$("#envwarn").addEventListener("click", e => { if (e.target.id === "obsctl") obsAction("obs/enable-control"); });
 let polling = false;
 async function poll() {
   if (polling) return; polling = true;
@@ -676,7 +745,7 @@ async function poll() {
   let last = "";
   while (true) {
     const s = await (await fetch("/api/build")).json();
-    checkUi(s);
+    checkUi(s); renderEnv(s.env);
     btn.disabled = s.running; btn.textContent = s.running ? "Scanning…" : "Scan for new recordings";
     // Rescans that find nothing new only log "Skipping…"/"Library:" lines: keep those hidden.
     const busy = s.log.some(l => !/^(Skipping |Library: |No ANTHROPIC_API_KEY)/.test(l));
@@ -704,7 +773,7 @@ load().then(() => { restoreHot(); openFromHash(); poll(); });
 setInterval(async () => {
   if (polling) return;
   try {
-    const s = await (await fetch("/api/build")).json(); checkUi(s);
+    const s = await (await fetch("/api/build")).json(); checkUi(s); renderEnv(s.env);
     if (s.running) poll();
     else if (s.lib !== LIB_STAMP) { LIB_STAMP = s.lib; load(); }  // only when library.json changed
   } catch {}

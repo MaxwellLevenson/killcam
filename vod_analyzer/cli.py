@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -200,6 +201,52 @@ def cmd_ui(args) -> None:
           rescan_every=args.rescan_every)
 
 
+def cmd_play(args) -> None:
+    """Start the OBS recording, Killcam and Overwatch; the recording stops when Overwatch closes.
+    If Killcam is already running, ask it to do this instead of starting a second one."""
+    import urllib.request
+    import webbrowser
+
+    url = f"http://127.0.0.1:{args.port}/"
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url + "api/play", method="POST", data=b""), timeout=15) as r:
+            res = json.loads(r.read())
+        print(res["message"])
+        if args.browser:
+            webbrowser.open(url)
+        return
+    except OSError:
+        pass  # not running: start it here
+    from .server import serve
+
+    serve(_library_opts(args), port=args.port, open_browser=args.browser, rescan_every=args.rescan_every,
+          start_play=True)
+
+
+def cmd_shortcut(args) -> None:
+    """Desktop shortcut "Play Overwatch (Killcam)" that runs `play`, with Overwatch's icon."""
+    import subprocess
+
+    from . import obs
+
+    if getattr(sys, "frozen", False):
+        target, arguments, workdir = sys.executable, "play", str(Path(sys.executable).parent)
+    else:  # from source: this venv's Python, run from the repo so clips\ and output\ stay put
+        target, arguments, workdir = sys.executable, "-m vod_analyzer play", str(Path.cwd())
+    bnet = obs.battlenet_exe()
+    game = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Overwatch" / "_retail_" / "Overwatch.exe"
+    icon = str(game) if game.is_file() else (str(bnet) if bnet else target)
+    q = lambda v: "'" + str(v).replace("'", "''") + "'"
+    ps = (f"$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut("
+          f"(Join-Path $d {q(args.name + '.lnk')})); $s.TargetPath={q(target)}; $s.Arguments={q(arguments)}; "
+          f"$s.WorkingDirectory={q(workdir)}; $s.IconLocation={q(icon + ',0')}; "
+          f"$s.Description='Start OBS recording, Killcam and Overwatch'; $s.Save(); Join-Path $d {q(args.name + '.lnk')}")
+    res = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True)
+    if res.returncode:
+        sys.exit(f"Couldn't create the shortcut: {res.stderr.strip()}")
+    print(f"Created {res.stdout.strip()}")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="vod_analyzer", description="Find your deaths in an Overwatch recording and get coaching on them.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -261,6 +308,17 @@ def main(argv: list[str] | None = None) -> None:
     p_ui.add_argument("--rescan-every", type=float, default=30.0,
                       help="Look for new recordings every N seconds while the UI runs; 0 turns it off (default 30)")
     p_ui.set_defaults(func=cmd_ui)
+
+    p_play = sub.add_parser("play", help="Start OBS recording, Killcam and Overwatch; stop recording when Overwatch closes")
+    lib_common(p_play)
+    p_play.add_argument("--port", type=int, default=8765)
+    p_play.add_argument("--browser", action="store_true", help="Also open Killcam in the browser")
+    p_play.add_argument("--rescan-every", type=float, default=30.0, help=argparse.SUPPRESS)
+    p_play.set_defaults(func=cmd_play)
+
+    p_sc = sub.add_parser("shortcut", help="Put a \"Play Overwatch (Killcam)\" shortcut on the desktop that runs `play`")
+    p_sc.add_argument("--name", default="Play Overwatch (Killcam)")
+    p_sc.set_defaults(func=cmd_shortcut)
 
     args = ap.parse_args(argv)
     args.func(args)

@@ -13,11 +13,12 @@ import re
 import threading
 import time
 import webbrowser
+from typing import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from . import library
+from . import library, obs
 
 UI_FILE = Path(__file__).parent / "ui.html"
 
@@ -62,7 +63,76 @@ class _Build:
             self.running = False
 
 
-def make_handler(opts: library.Options, build: _Build):
+class _Env:
+    """Recordings found and what OBS is doing, refreshed every couple of seconds in the
+    background (checking OBS's process takes ~0.3s, too slow for each page poll)."""
+
+    EVERY = 2.0
+    GAME_GONE_CHECKS = 2  # Overwatch gone for this many checks in a row (~4s) ends the session
+
+    def __init__(self, opts: library.Options, log: Callable[[str], None] = print):
+        self.opts = opts
+        self.log = log
+        self.data: dict = {}
+        # Auto-stop: set when Killcam starts a recording (Play or the Record button). Once
+        # Overwatch has been running and then closes, the recording is stopped.
+        self.auto_stop = False
+        self.saw_game = False
+        self._gone = 0
+        self.refresh()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def refresh(self) -> None:
+        vd = self.opts.videos_dir
+        try:
+            recs = library.recordings(vd)
+        except OSError:
+            recs = []
+        folders = sorted({str(p.parent) for p in recs} | {str(vd)})
+        try:
+            o = obs.status(vd)
+        except Exception as e:  # never let a status check take the page down
+            o = {"running": False, "recording": False, "file": None, "settings": None, "game": False,
+                 "installed": False, "control": False, "warnings": [f"OBS check failed: {e}"]}
+        o["auto_stop"] = self.auto_stop
+        self.data = {"videos_dir": str(vd), "folders": folders, "recordings": [p.name for p in recs], "obs": o}
+        self._watch_game(o)
+
+    def _watch_game(self, o: dict) -> None:
+        if not self.auto_stop:
+            return
+        if o["game"]:
+            self.saw_game, self._gone = True, 0
+        elif self.saw_game:
+            self._gone += 1
+            if self._gone >= self.GAME_GONE_CHECKS:
+                self.auto_stop = self.saw_game = False
+                try:
+                    self.log("Overwatch closed: " + obs.stop_recording())
+                except obs.ObsError as e:
+                    self.log(f"Overwatch closed, but the recording couldn't be stopped: {e}")
+
+    def arm(self) -> None:
+        """Stop the recording Killcam just started once Overwatch closes."""
+        self.auto_stop, self.saw_game, self._gone = True, False, 0
+
+    def _loop(self) -> None:
+        while True:
+            time.sleep(self.EVERY)
+            self.refresh()
+
+
+def play(env: "_Env", launch_game: bool = True) -> list[str]:
+    """Start the OBS recording (launching OBS if it's closed), launch Overwatch, and stop the
+    recording once Overwatch closes."""
+    msgs = [obs.start_recording()]
+    env.arm()
+    if launch_game:
+        msgs.append("Overwatch is already running." if "overwatch.exe" in obs.processes() else obs.launch_game())
+    return msgs
+
+
+def make_handler(opts: library.Options, build: _Build, env: "_Env"):
     clips_root = opts.clips_root.resolve()
 
     class Handler(BaseHTTPRequestHandler):
@@ -96,7 +166,8 @@ def make_handler(opts: library.Options, build: _Build):
                 # the library only when library.json changed, instead of every second.
                 lib = library.manifest_path(opts.clips_root)
                 self._json({"running": build.running and not build.live_only, "log": build.log[-200:],
-                            "ui": UI_FILE.stat().st_mtime_ns, "lib": lib.stat().st_mtime_ns if lib.exists() else 0})
+                            "ui": UI_FILE.stat().st_mtime_ns, "lib": lib.stat().st_mtime_ns if lib.exists() else 0,
+                            "env": env.data})
             elif path.startswith("/clips/"):
                 self._file(path[len("/clips/"):])
             else:
@@ -106,6 +177,31 @@ def make_handler(opts: library.Options, build: _Build):
             path = unquote(urlparse(self.path).path)
             if path == "/api/build":
                 self._json({"started": build.start()})
+                return
+            if path.startswith("/api/obs/") or path == "/api/play":
+                # Record / Stop / Play buttons and the one-time "Turn on OBS control".
+                try:
+                    if path == "/api/play":
+                        msg = " ".join(play(env))
+                    elif path == "/api/obs/start":
+                        msg = obs.start_recording()
+                        env.arm()
+                    elif path == "/api/obs/stop":
+                        env.auto_stop = False
+                        msg = obs.stop_recording()
+                    elif path == "/api/obs/enable-control":
+                        obs.enable_control()
+                        msg = "OBS control is on. It takes effect the next time OBS starts."
+                    else:
+                        self.send_error(404)
+                        return
+                    env.log(msg)
+                    self._json({"ok": True, "message": msg})
+                except obs.ObsError as e:
+                    self._json({"ok": False, "message": str(e)})
+                except Exception as e:
+                    self._json({"ok": False, "message": f"{type(e).__name__}: {e}"})
+                env.refresh()
                 return
             m = re.fullmatch(r"/api/death/(.+)/(\d+)", path)
             if not m:
@@ -201,16 +297,28 @@ def _backfill(opts: library.Options, build: _Build) -> None:
 
 
 def serve(opts: library.Options, port: int = 8765, build_first: bool = True, open_browser: bool = True,
-          rescan_every: float = 30.0) -> None:
+          rescan_every: float = 30.0, start_play: bool = False) -> None:
     build = _Build(opts)
+
+    def note(msg: str) -> None:  # OBS/game messages: on the page and in the console
+        print(msg)
+        build._append(msg)
+
+    env = _Env(opts, note)
     if build_first:
         build.start()  # runs in the background; the page shows progress
     if rescan_every > 0:
         threading.Thread(target=_auto_rescan, args=(build, rescan_every), daemon=True).start()
     threading.Thread(target=_backfill, args=(opts, build), daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(opts, build))
+    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(opts, build, env))
     url = f"http://127.0.0.1:{port}/"
     print(f"Killcam: {url}  (Ctrl+C to stop)")
+    if start_play:
+        try:
+            for msg in play(env):
+                note(msg)
+        except obs.ObsError as e:
+            note(f"Couldn't start the session: {e}")
     if open_browser:
         webbrowser.open(url)
     try:

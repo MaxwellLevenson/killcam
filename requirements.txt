@@ -3,3 +3,4 @@ numpy>=2.0
 anthropic>=2.15
 pydantic>=2.10
 imageio-ffmpeg>=0.5
+websocket-client>=1.6

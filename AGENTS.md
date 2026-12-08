@@ -31,4 +31,7 @@ review UI (`python -m vod_analyzer ui`, http://127.0.0.1:8765). Python package i
 - Packaged exe: `.\packaging\build.ps1` (PyInstaller, one folder) builds `dist\Killcam\Killcam.exe`;
   entry point `packaging\killcam.py`. New data files next to the code (like `ui.html`, `assets\`,
   `ocr.ps1`) must be added to the `--add-data` list there. The exe keeps its data in `%LOCALAPPDATA%\Killcam`.
+- License: PolyForm Strict 1.0.0 (`LICENSE.md`). Don't add GPL/AGPL Python dependencies: they'd be
+  bundled into Killcam.exe and conflict with it (ffmpeg is fine: it runs as a separate program). The
+  build writes `THIRD-PARTY-NOTICES.txt` from `requirements.txt`, so new dependencies are covered.
 - Tagging: `tagger_local.py` (Ollama, preferred) or `tagger.py` (Claude). It only runs out of a match.

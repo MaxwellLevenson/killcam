@@ -20,6 +20,11 @@ if ($LASTEXITCODE) { throw "pip install failed" }
     packaging\killcam.py
 if ($LASTEXITCODE) { throw "PyInstaller failed" }
 
+# Killcam's license and the licenses of everything bundled, next to Killcam.exe.
+Copy-Item LICENSE.md dist\Killcam\LICENSE.md
+& $py packaging\notices.py dist\Killcam\THIRD-PARTY-NOTICES.txt
+if ($LASTEXITCODE) { throw "notices failed" }
+
 Compress-Archive -Path dist\Killcam -DestinationPath dist\Killcam.zip -Force
 $size = (Get-ChildItem dist\Killcam -Recurse | Measure-Object Length -Sum).Sum / 1MB
 "Built dist\Killcam\Killcam.exe ({0:N0} MB unpacked, {1:N0} MB zipped)" -f $size, ((Get-Item dist\Killcam.zip).Length / 1MB)
