@@ -65,6 +65,12 @@ class Options:
     annotate: bool = True
     hz: float = 2.0
     params: detect.DetectParams = field(default_factory=detect.DetectParams)
+    # Returns True while you're playing a match: older recordings then wait (the UI server sets it).
+    in_game: Callable[[], bool] | None = None
+
+
+class Paused(Exception):
+    """A scan of a finished recording stopped part-way (its progress is saved) and carries on later."""
 
 
 _backend_cache: tuple[float, str | None] = (0.0, None)
@@ -208,7 +214,11 @@ def _save_tl(cache: Path, key: np.ndarray, tl: detect.Timeline, size: int) -> No
     _swap(tmp, cache)  # a lost swap would throw away a scan that can take an hour
 
 
-def _scan(video: Path, out_dir: Path, hz: float, box: tuple, live: bool, log: Log) -> detect.Timeline:
+SCAN_SLICE = 20.0  # seconds of work on a finished recording per pass, so live passes keep their turn
+
+
+def _scan(video: Path, out_dir: Path, hz: float, box: tuple, live: bool, log: Log,
+          in_game: Callable[[], bool] | None = None) -> detect.Timeline:
     """Health-bar scan, cached in out_dir/scan.npz (same file and format as `scan`/`clip` use).
 
     A finished recording is keyed by its size and mtime. A live one is saved with a
@@ -216,6 +226,10 @@ def _scan(video: Path, out_dir: Path, hz: float, box: tuple, live: bool, log: Lo
     seconds of overlap), so a 3-hour session isn't rescanned every second.
     The scan also holds the once-a-second VICTORY!/DEFEAT scores (res_*); scans made
     before those existed are completed by `backfill`, not here.
+
+    With `in_game` (the UI server), a finished recording is scanned SCAN_SLICE seconds at a
+    time: the progress is saved and `Paused` raised, so live passes run in between and the
+    scan stops as soon as you're in a match. The next pass carries on where it stopped.
     """
     from .cli import SCAN_VERSION
 
@@ -240,8 +254,17 @@ def _scan(video: Path, out_dir: Path, hz: float, box: tuple, live: bool, log: Lo
                 return old  # OBS hasn't written a new fragment yet
 
     start = max(0.0, float(old.t[-1]) - LIVE_OVERLAP) if len(old.t) else 0.0
-    new = detect.scan(video, hz, box, start=start)
-    if start == 0.0:
+    stopped = False
+    stop = None
+    if in_game and not live:
+        deadline = time.time() + SCAN_SLICE
+
+        def stop() -> bool:
+            nonlocal stopped
+            stopped = time.time() > deadline or in_game()
+            return stopped
+    new = detect.scan(video, hz, box, start=start, stop=stop)
+    if start == 0.0 and not stopped:
         log("  Scanning health bar" + (" (live)" if live else ""))
     keep, rkeep = old.t < start, old.res_t < start
     tl = detect.Timeline(hz, np.concatenate([old.t[keep], new.t]),
@@ -251,7 +274,9 @@ def _scan(video: Path, out_dir: Path, hz: float, box: tuple, live: bool, log: Lo
                          np.concatenate([old.res_v[rkeep], new.res_v]),
                          np.concatenate([old.res_d[rkeep], new.res_d]),
                          np.concatenate([old.res_s[rkeep], new.res_s]))
-    _save_tl(cache, partial_key if live else full_key, tl, st.st_size)
+    _save_tl(cache, partial_key if live or stopped else full_key, tl, st.st_size)
+    if stopped:
+        raise Paused(float(tl.t[-1]) if len(tl.t) else 0.0)
     return tl
 
 
@@ -326,7 +351,7 @@ class _Detected:
 def _detect(video: Path, opts: Options, live: bool, log: Log) -> _Detected:
     out_dir = Path("output") / video.stem
     out_dir.mkdir(parents=True, exist_ok=True)
-    tl = _scan(video, out_dir, opts.hz, detect.HP_BOX, live, log)
+    tl = _scan(video, out_dir, opts.hz, detect.HP_BOX, live, log, opts.in_game)
     candidates, empty = detect.find_deaths(tl, opts.params)
     provisional: frozenset[str] = frozenset()
     if live and len(tl.t):
@@ -615,6 +640,7 @@ def build(opts: Options, log: Log = print, live_only: bool = False) -> dict:
     with _lock:
         data = load(opts.clips_root)
     games = data["games"]
+    waiting = sliced = False  # older recordings put off: you're in a match / a scan used its slice
     for video in videos:
         # Still being written: process it live if the format allows reading it now
         # (fragmented MP4 / MKV), otherwise wait until OBS stops recording.
@@ -626,12 +652,26 @@ def build(opts: Options, log: Log = print, live_only: bool = False) -> dict:
                 log(f"Skipping {video.name}: still being written (plain MP4 can't be read until recording stops)")
             continue
         prev = games.get(video.stem)
+        if not live and (waiting or sliced):
+            continue
+        if not live and opts.in_game and opts.in_game():
+            waiting = True
+            log("Paused: you're in a match. Older recordings are scanned in the menus or after you quit.")
+            continue
         try:
             with _proc_lock:
                 game = _process_video(video, opts, prev, live, log)
                 # A live pass usually finds nothing new: don't rewrite library.json (and redraw the page) for it.
                 if not (live and _same_but_key(prev, game)):
                     games = _store(opts, game)  # saved before tagging, so a new death shows up right away
+        except Paused as p:
+            sliced = True
+            if opts.in_game():
+                waiting = True
+                log(f"Paused: you're in a match. {video.name} carries on from {fmt_time(p.args[0])} in the menus.")
+            else:
+                log(f"  Scanned {fmt_time(p.args[0])} of {video.name} so far")
+            continue
         except Exception as e:
             log(f"Failed on {video.name}: {e}")
             continue
@@ -640,7 +680,7 @@ def build(opts: Options, log: Log = print, live_only: bool = False) -> dict:
         # game is using, and Claude calls aren't worth the distraction. Deaths wait until a
         # VICTORY!/DEFEAT or summary screen, the menus, or the end of the recording.
         # Live, a failed tagging call isn't retried every second: only when a new death comes in.
-        playing = any(g.get("live") and g.get("in_match") for g in games.values())
+        playing = any(g.get("live") and g.get("in_match") for g in games.values()) or bool(opts.in_game and opts.in_game())
         if not playing:
             try:
                 if _heroes(video, game, log):
@@ -655,10 +695,12 @@ def build(opts: Options, log: Log = print, live_only: bool = False) -> dict:
             games = _store(opts, game)
     if live_only:
         return {"games": games}
+    more = sliced and not waiting  # a scan stopped only to give live passes a turn
     # A recording that was moved or deleted keeps its session: the clips (and your edits) are still
     # there. Only a session whose clips folder is gone too is dropped.
     with _lock:
         data = load(opts.clips_root)
+        before = json.dumps(data, sort_keys=True, default=str)
         present = {v.stem for v in videos}
         for gid in [g for g in data["games"] if g not in present and not (opts.clips_root / g).is_dir()]:
             del data["games"][gid]
@@ -667,10 +709,12 @@ def build(opts: Options, log: Log = print, live_only: bool = False) -> dict:
                 g["live"] = g["in_match"] = False  # can't still be recording if the file is gone
         data["ai_enabled"] = use_ai
         data["tagger"] = backend
-        save(opts.clips_root, data)
+        if json.dumps(data, sort_keys=True, default=str) != before:  # unchanged: keep the page from reloading it
+            save(opts.clips_root, data)
     n = sum(len(g["deaths"]) for g in data["games"].values())
-    log(f"Library: {len(data['games'])} sessions, {n} deaths.")
-    return data
+    if not more:
+        log(f"Library: {len(data['games'])} sessions, {n} deaths.")
+    return {**data, "more": more}
 
 
 def recording_now(opts: Options) -> bool:
@@ -700,7 +744,7 @@ def backfill(opts: Options, log: Log, stop: Callable[[], bool]) -> bool:
         log(f"Looking for match results and ranks in {video.name} (first {fmt_time(need)})")
         rt, rv, rd, rs = detect.scan_results(video, 0.0, need, hz=opts.hz, stop=stop)
         if stop():
-            log("  Paused: a recording started. It will carry on later.")
+            log("  Paused: you're in a match. It will carry on later.")
             return False
         keep = tl.res_t >= need
         tl = detect.Timeline(tl.hz, tl.t, tl.filled, tl.brightness,

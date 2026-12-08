@@ -244,9 +244,11 @@ def find_result(path: Path, start: float, end: float, step: float = 1.0) -> tupl
 
 
 def scan(path: Path, hz: float = 2.0, box: tuple[float, float, float, float] = HP_BOX,
-         progress: Callable[[float], None] | None = None, start: float = 0.0) -> Timeline:
+         progress: Callable[[float], None] | None = None, start: float = 0.0,
+         stop: Callable[[], bool] | None = None) -> Timeline:
     """Sample the health bar from `start` seconds to the end of the file, and score the
-    end-of-match screens (VICTORY!/DEFEAT, competitive summary) at the same samples."""
+    end-of-match screens (VICTORY!/DEFEAT, competitive summary) at the same samples.
+    `stop()` is checked every 10 s of video; returning True ends the scan early."""
     ts, fills, brights = [], [], []
     rvs, rds, rss = [], [], []
     for t, frame in iter_samples(path, hz, start):
@@ -258,6 +260,8 @@ def scan(path: Path, hz: float = 2.0, box: tuple[float, float, float, float] = H
         rvs.append(v); rds.append(d); rss.append(sm)
         if progress and len(ts) % int(hz * 30) == 0:
             progress(t)
+        if stop and len(ts) % int(hz * 10) == 0 and stop():
+            break
     t_arr = np.array(ts)
     return Timeline(hz, t_arr, np.array(fills), np.array(brights), t_arr.copy(), np.array(rvs), np.array(rds), np.array(rss))
 

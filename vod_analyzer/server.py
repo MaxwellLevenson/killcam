@@ -36,7 +36,9 @@ class _Build:
         self.running = False
         self.live_only = False
         self.live = False  # last build saw a recording OBS is still writing
+        self.more = False  # last full build stopped a long scan part-way: carry on soon
         self.log: list[str] = []
+        self.notes: list[tuple[float, str]] = []  # (when, message) from note()
         self._lock = threading.Lock()
 
     def start(self, live_only: bool = False) -> bool:
@@ -44,8 +46,9 @@ class _Build:
             if self.running:
                 return False
             self.running, self.live_only = True, live_only
-            if not live_only:
-                self.log = []
+            if not live_only and not self.more:  # a scan carrying on keeps its log
+                # OBS/game messages stay a while: a scan starting right after one would hide it
+                self.log = [m for t, m in self.notes if time.time() - t < NOTE_KEEP]
         threading.Thread(target=self._run, args=(live_only,), daemon=True).start()
         return True
 
@@ -57,6 +60,8 @@ class _Build:
         try:
             data = library.build(self.opts, log=self._append, live_only=live_only)
             self.live = any(g.get("live") for g in data["games"].values())
+            if not live_only:
+                self.more = bool(data.get("more"))
         except Exception as e:
             self._append(f"Build failed: {e}")
         finally:
@@ -264,27 +269,32 @@ def make_handler(opts: library.Options, build: _Build, env: "_Env"):
     return Handler
 
 
+NOTE_KEEP = 600.0  # seconds an OBS/game message stays at the top of a new scan's log
 LIVE_TICK = 1.0  # seconds between passes over a recording OBS is still writing
 
 
 def _auto_rescan(build: _Build, every: float) -> None:
     """A full scan every `every` seconds, and while OBS is recording, a live-only pass
-    every second. A tick is skipped while a scan is still running."""
+    every second. A tick is skipped while a scan is still running. A long scan works in
+    slices (library.SCAN_SLICE): the next slice starts right away, after a live pass if
+    OBS is recording, so live clips and the in-match check stay current."""
     last_full = time.time()
+    live_next = False
     while True:
         time.sleep(LIVE_TICK)
-        if time.time() - last_full >= every:
+        due = build.more or time.time() - last_full >= every
+        if due and not (build.live and live_next):
             if build.start():
-                last_full = time.time()
+                last_full, live_next = time.time(), True
         elif build.live:
-            build.start(live_only=True)
+            if build.start(live_only=True):
+                live_next = False
 
 
-def _backfill(opts: library.Options, build: _Build) -> None:
-    """Out of game only (nothing recording, no scan running): look through older recordings
-    for match results and rank screens they were scanned without. One recording at a time;
-    it stops as soon as OBS starts recording."""
-    stop = lambda: library.recording_now(opts)
+def _backfill(opts: library.Options, build: _Build, stop: Callable[[], bool]) -> None:
+    """Out of a match only (no scan running): look through older recordings for match results
+    and rank screens they were scanned without. One recording at a time; it stops as soon as
+    you're in a match."""
     while True:
         time.sleep(10)
         if build.running or stop():
@@ -303,13 +313,32 @@ def serve(opts: library.Options, port: int = 8765, build_first: bool = True, ope
     def note(msg: str) -> None:  # OBS/game messages: on the page and in the console
         print(msg)
         build._append(msg)
+        build.notes = [*build.notes[-9:], (time.time(), msg)]
 
     env = _Env(opts, note)
+    lib_seen: list = [None, {}]  # library.json mtime, its games
+
+    def in_game() -> bool:
+        """Overwatch is running and you're in a match: then older recordings wait. Known from the
+        recording OBS is writing (your HUD seen in the last 45 s, no VICTORY!/DEFEAT since); if
+        Overwatch isn't being recorded, menus and matches can't be told apart, so it counts as in a match."""
+        if not (env.data.get("obs") or {}).get("game"):
+            return False
+        try:
+            m = library.manifest_path(opts.clips_root).stat().st_mtime_ns
+        except OSError:
+            return True
+        if lib_seen[0] != m:
+            lib_seen[:] = [m, library.load(opts.clips_root)["games"]]
+        live = [g for g in lib_seen[1].values() if g.get("live")]
+        return not live or any(g.get("in_match") for g in live)
+
+    opts.in_game = in_game
     if build_first:
         build.start()  # runs in the background; the page shows progress
     if rescan_every > 0:
         threading.Thread(target=_auto_rescan, args=(build, rescan_every), daemon=True).start()
-    threading.Thread(target=_backfill, args=(opts, build), daemon=True).start()
+    threading.Thread(target=_backfill, args=(opts, build, in_game), daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(opts, build, env))
     url = f"http://127.0.0.1:{port}/"
     print(f"Killcam: {url}  (Ctrl+C to stop)")

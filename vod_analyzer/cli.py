@@ -212,15 +212,15 @@ def cmd_play(args) -> None:
         with urllib.request.urlopen(urllib.request.Request(url + "api/play", method="POST", data=b""), timeout=15) as r:
             res = json.loads(r.read())
         print(res["message"])
-        if args.browser:
+        if not args.no_browser:
             webbrowser.open(url)
         return
     except OSError:
         pass  # not running: start it here
     from .server import serve
 
-    serve(_library_opts(args), port=args.port, open_browser=args.browser, rescan_every=args.rescan_every,
-          start_play=True)
+    serve(_library_opts(args), port=args.port, open_browser=not args.no_browser,
+          rescan_every=args.rescan_every, start_play=True)
 
 
 def cmd_shortcut(args) -> None:
@@ -318,7 +318,7 @@ def main(argv: list[str] | None = None) -> None:
     p_play = sub.add_parser("play", help="Start OBS recording, Killcam and Overwatch; stop recording when Overwatch closes")
     lib_common(p_play)
     p_play.add_argument("--port", type=int, default=8765)
-    p_play.add_argument("--browser", action="store_true", help="Also open Killcam in the browser")
+    p_play.add_argument("--no-browser", action="store_true", help="Don't open Killcam in the browser")
     p_play.add_argument("--rescan-every", type=float, default=30.0, help=argparse.SUPPRESS)
     p_play.set_defaults(func=cmd_play)
 
