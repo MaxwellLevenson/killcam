@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Death library</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f99e1a'/%3E%3Cpath d='M32 10c-12.7 0-21 8.6-21 19.5 0 6.6 3.1 11.2 7.5 14V50a4 4 0 0 0 4 4h19a4 4 0 0 0 4-4v-6.5c4.4-2.8 7.5-7.4 7.5-14C53 18.6 44.7 10 32 10z' fill='%23fff8ec'/%3E%3Cellipse cx='23.5' cy='31' rx='5.5' ry='6.5' fill='%231a1206'/%3E%3Cellipse cx='40.5' cy='31' rx='5.5' ry='6.5' fill='%231a1206'/%3E%3Ccircle cx='25.5' cy='28.5' r='2' fill='%23fff'/%3E%3Ccircle cx='42.5' cy='28.5' r='2' fill='%23fff'/%3E%3Cellipse cx='16' cy='40' rx='3.5' ry='2.2' fill='%23ff8fa3' opacity='.8'/%3E%3Cellipse cx='48' cy='40' rx='3.5' ry='2.2' fill='%23ff8fa3' opacity='.8'/%3E%3Cpath d='M28.5 43.5q3.5 3 7 0' stroke='%231a1206' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3Cpath d='M27 54v-5M32 54v-5M37 54v-5' stroke='%23e8d9bf' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root {
+  --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a;
+  --ink: #e9ebf0; --muted: #8b92a3; --accent: #f99e1a; --accent-ink: #1a1206;
+  --red: #ef5350; --blue: #4fc3f7;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, input, select { font: inherit; color: inherit; }
+header { position: sticky; top: 0; z-index: 5; background: rgba(15,17,21,.92); backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line); }
+.bar { max-width: 1400px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
+h1 span { color: var(--accent); }
+.stats { color: var(--muted); }
+.spacer { flex: 1; }
+.pill { font-size: 12px; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+.pill.on { color: #9be59b; border-color: #2f5a35; }
+.btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+.btn:hover { border-color: #444b5a; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+.btn:disabled { opacity: .5; cursor: default; }
+.filters { max-width: 1400px; margin: 0 auto; padding: 0 24px 12px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.filters select, .filters input { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.filters input { width: 220px; }
+#buildlog { max-width: 1400px; margin: 0 auto; padding: 0 24px 10px; color: var(--muted); font: 12px ui-monospace, Consolas, monospace;
+  white-space: pre-wrap; display: none; }
+main { max-width: 1400px; margin: 0 auto; padding: 18px 24px 80px; }
+.empty { color: var(--muted); padding: 60px 0; text-align: center; }
+
+.game { margin: 0 0 28px; }
+.game-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 8px 0 12px; border-bottom: 1px solid var(--line); margin-bottom: 14px; cursor: pointer; user-select: none; }
+.game-head h2 { font-size: 17px; margin: 0; }
+.game-head .when { color: var(--muted); }
+.game-head .count { margin-left: auto; color: var(--muted); }
+.chev { color: var(--muted); transition: transform .15s; display: inline-block; }
+.game.collapsed .chev { transform: rotate(-90deg); }
+.game.collapsed .games { display: none; }
+.sub { display: flex; align-items: baseline; gap: 10px; margin: 18px 0 10px; color: var(--muted); }
+.sub:first-child { margin-top: 0; }
+.sub h3 { font-size: 14px; margin: 0; color: var(--text, #e8e8e8); }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); }
+.tag.hero { border-color: #5a4320; color: #ffd08a; }
+.tag.map { border-color: #22465a; color: #a6dcf5; }
+.tag.err { border-color: #5a2525; color: #f5a6a6; }
+.tag.live { border-color: #5a2525; color: var(--red); font-weight: 600; }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; transition: border-color .12s, transform .12s; }
+.card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.thumb { position: relative; aspect-ratio: 16/9; background: #000; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb .num { position: absolute; top: 8px; left: 8px; background: rgba(0,0,0,.7); padding: 1px 8px; border-radius: 6px; font-weight: 600; font-size: 12px; }
+.thumb .at { position: absolute; bottom: 8px; right: 8px; background: rgba(0,0,0,.7); padding: 1px 8px; border-radius: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.thumb .play { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity .12s; background: rgba(0,0,0,.25); }
+.card:hover .play { opacity: 1; }
+.play i { width: 46px; height: 46px; border-radius: 50%; background: var(--accent); display: grid; place-items: center; }
+.play i::after { content: ""; border-left: 14px solid var(--accent-ink); border-top: 9px solid transparent; border-bottom: 9px solid transparent; margin-left: 4px; }
+.meta { padding: 10px 12px 12px; }
+.meta .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.meta .killer { color: var(--muted); margin-top: 6px; font-size: 13px; }
+.meta .killer b { color: var(--red); font-weight: 600; }
+.meta .sum { margin-top: 4px; font-size: 13px; }
+.edited { color: var(--accent); font-size: 11px; }
+.tag.mis { border-color: #4a3a5a; color: #d7c2f0; }
+/* Match result: icon + word, never colour alone. */
+.res { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--line); }
+.res.win { color: #8fe3a1; border-color: #2f5a3a; }
+.res.loss { color: #f5a6a6; border-color: #5a2a2a; }
+.res.open { color: var(--muted); }
+.nodeaths { color: var(--muted); font-size: 13px; padding: 4px 0 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { background: var(--panel); border: 0; padding: 6px 12px; cursor: pointer; color: var(--muted); }
+.seg button.on { background: var(--panel2); color: var(--ink); font-weight: 600; }
+
+/* Stats view */
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; margin-bottom: 22px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.kpi .k { color: var(--muted); font-size: 12px; }
+.kpi .v { font-size: 26px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.kpi .d { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; margin-bottom: 22px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.panel h3 { margin: 0 0 2px; font-size: 14px; }
+.panel .note { color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+.brow { display: grid; grid-template-columns: 130px 1fr 36px; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 6px; font-size: 13px; }
+.brow:hover { background: var(--panel2); }
+.brow .bl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brow .bt { height: 10px; }
+.brow .bt i { display: block; height: 100%; background: var(--accent); border-radius: 0 4px 4px 0; min-width: 2px; }
+.brow .bv { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+table.sess { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.sess th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.sess td { padding: 6px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+table.sess td.n, table.sess th.n { text-align: right; }
+.spark rect { fill: var(--accent); }
+.spark rect.loss { fill: #8b92a3; }
+.spark rect:hover { opacity: .75; }
+
+/* Player */
+/* Player: video edge to edge, a slim details strip on the right. */
+.modal { position: fixed; inset: 0; background: #000; display: none; z-index: 20; }
+.modal.open { display: block; }
+.sheet { width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 230px; grid-template-rows: 100%; }
+/* The video sits in its own box, pinned left, so elements that browser extensions (e.g. speed
+   controllers) insert next to it stay inside the box instead of taking a grid cell. */
+.stage { grid-column: 1; grid-row: 1; position: relative; min-width: 0; min-height: 0; background: #000; }
+.stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; background: #000; }
+.side { grid-column: 2; grid-row: 1; padding: 10px 12px; display: flex; flex-direction: column; gap: 7px; background: var(--panel); border-left: 1px solid var(--line);
+  overflow-y: auto; min-height: 0; font-size: 12px; }
+.side .top { display: flex; align-items: center; gap: 6px; }
+.side h3 { margin: 0; font-size: 13px; flex: 1; }
+.side .x { background: none; border: 0; color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.side .x:hover { color: var(--ink); }
+.side .sub { color: var(--muted); font-size: 11px; margin: 0; }
+.side label { font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+.side input { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+.side input:focus { outline: none; border-color: var(--accent); }
+.ai-note { font-size: 11px; color: var(--muted); background: var(--panel2); border-radius: 6px; padding: 6px 8px; }
+.nav { display: flex; gap: 6px; margin-top: auto; }
+.nav .btn { flex: 1; padding: 4px 8px; font-size: 12px; }
+.kbd { color: var(--muted); font-size: 10px; text-align: center; line-height: 1.5; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-size: 11px; padding: 2px 6px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); color: var(--muted); cursor: pointer; }
+.chip b { color: var(--ink); font-weight: 600; margin-right: 3px; }
+.chip.on { border-color: #7b5ea7; background: #2a2236; color: #e6d6fb; }
+.pb { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 7px; }
+.pb .row { display: flex; gap: 4px; align-items: center; }
+.pb .row .btn { padding: 2px 6px; font-size: 11px; flex: 1; }
+.pb .row .btn.on { border-color: var(--accent); color: var(--accent); }
+.chk { flex-direction: row !important; align-items: center; gap: 6px !important; font-size: 12px !important; color: var(--ink) !important; cursor: pointer; }
+.side .sec { font-size: 11px; color: var(--muted); }
+.osd { position: absolute; top: 14px; left: 14px; background: rgba(0,0,0,.65); padding: 3px 10px; border-radius: 6px; font-weight: 600; font-size: 14px; opacity: 0; transition: opacity .3s; pointer-events: none; z-index: 2; }
+.osd.show { opacity: 1; transition: none; }
+@media (max-width: 860px) { .sheet { grid-template-columns: 1fr; grid-template-rows: 56vw 1fr; overflow: auto; } .side { grid-column: 1; grid-row: 2; border-left: 0; } }
+.rank{font-size:12px;padding:2px 8px;border-radius:10px;background:#2a2340;color:#cdb8ff;text-decoration:none;margin-left:6px;white-space:nowrap}
+.rank:hover{background:#3a2f5c}
+.rank b.up{color:#6fdc8c;font-weight:600}.rank b.down{color:#ff7b7b;font-weight:600}
+.rankchart{width:100%;height:auto;display:block}
+.rankchart text{fill:#8a8f98;font-size:11px}
+.rankchart .gl{stroke:#2a2d33;stroke-width:1}
+.rankchart path{fill:none;stroke-width:2}
+.rankchart .r0{stroke:#ff9a3c;fill:#ff9a3c}.rankchart path.r0{fill:none}
+.rankchart .r1{stroke:#5ab0ff;fill:#5ab0ff}.rankchart path.r1{fill:none}
+.rankchart .r2{stroke:#b48cff;fill:#b48cff}.rankchart path.r2{fill:none}
+.rankchart .r3{stroke:#6fdc8c;fill:#6fdc8c}.rankchart path.r3{fill:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1>Death <span>library</span></h1>
+    <div class="seg" id="view"><button data-v="clips">Clips</button><button data-v="stats">Stats</button></div>
+    <span class="stats" id="stats"></span>
+    <span class="spacer"></span>
+    <span class="pill" id="ai"></span>
+    <button class="btn primary" id="rescan">Scan for new recordings</button>
+  </div>
+  <div class="filters">
+    <select id="f-hero"><option value="">All heroes</option></select>
+    <select id="f-map"><option value="">All maps</option></select>
+    <select id="f-killer"><option value="">Any killer</option></select>
+    <select id="f-mistake"><option value="">Any mistake</option></select>
+    <select id="f-result"><option value="">Wins and losses</option><option value="victory">Wins</option><option value="defeat">Losses</option></select>
+    <input id="f-q" type="search" placeholder="Search notes, killers…">
+    <button class="btn" id="toggle-all">Collapse all</button>
+  </div>
+  <div id="buildlog"></div>
+</header>
+<main id="main"><div class="empty">Loading…</div></main>
+
+<div class="modal" id="modal">
+  <div class="sheet">
+    <div class="stage"><video id="player" controls playsinline></video><div class="osd" id="osd"></div></div>
+    <div class="side">
+      <div class="top"><h3 id="p-title"></h3><button class="x" id="p-close" title="Close (Esc)">×</button></div>
+      <div class="sub" id="p-sub"></div>
+      <label>Hero <input id="e-hero" list="dl-hero" placeholder="unknown"></label>
+      <label>Map <input id="e-map" list="dl-map" placeholder="unknown"></label>
+      <label>Killed by <input id="e-killer" list="dl-killer" placeholder="unknown"></label>
+      <label>Note <input id="e-note" placeholder="What went wrong?"></label>
+      <div class="ai-note" id="p-ai"></div>
+      <div class="sec">Mistakes (keys 1–9)</div>
+      <div class="chips" id="p-tags"></div>
+      <div class="pb">
+        <div class="row" id="rates"></div>
+        <div class="row"><button class="btn" id="o-replay" title="R">↺ 3s before death</button></div>
+        <label class="chk"><input type="checkbox" id="o-killcam"> Kill cam after the death (K)</label>
+        <label class="chk"><input type="checkbox" id="o-loop"> Loop (L)</label>
+      </div>
+      <div class="nav">
+        <button class="btn" id="prev">← Prev</button>
+        <button class="btn" id="next">Next →</button>
+      </div>
+      <div class="kbd">← / → clips · Space play · , . frame step<br>[ ] speed · \ normal speed · Esc close<br>Edits save automatically</div>
+    </div>
+  </div>
+</div>
+<datalist id="dl-hero"></datalist><datalist id="dl-map"></datalist><datalist id="dl-killer"></datalist>
+
+<script>
+const $ = s => document.querySelector(s);
+let LIB = null, VISIBLE = [], CUR = -1;
+
+const fmt = t => { t = Math.max(0, Math.floor(t)); const m = Math.floor(t / 60), s = t % 60;
+  return m >= 60 ? `${Math.floor(m/60)}:${String(m%60).padStart(2,"0")}:${String(s).padStart(2,"0")}` : `${m}:${String(s).padStart(2,"0")}`; };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const known = v => v && v.toLowerCase() !== "unknown";
+
+// Effective value of a field: hand edit wins over Claude's tag.
+function val(d, k) {
+  if (d.override && d.override[k] !== undefined) return d.override[k];
+  // Your hero from the HUD icons or the rank screen beats the AI model's guess.
+  if (k === "hero" && d.hero_auto) return d.hero_auto.hero;
+  return d.ai ? (d.ai[k] ?? "") : "";
+}
+const edited = d => d.override && Object.keys(d.override).some(k => k !== "tags");
+const tagsOf = d => (d.override && d.override.tags) || [];
+// Mistake tags, toggled with keys 1-9 in the player.
+const MISTAKES = ["Out of position", "Overextended", "Caught alone", "Escape used early", "No cover",
+  "Bad engage", "Focused / dove", "Got ulted", "Unavoidable"];
+const RESULT = { victory: "✓ Victory", defeat: "✕ Defeat" };
+const mostCommon = xs => { const m = new Map(); for (const x of xs) m.set(x, (m.get(x) || 0) + 1);
+  return [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || null; };
+const median = xs => { if (!xs.length) return null; const a = [...xs].sort((x, y) => x - y), h = a.length >> 1;
+  return a.length % 2 ? a[h] : (a[h - 1] + a[h]) / 2; };
+
+// One recording = one session. A session is split into games at each VICTORY!/DEFEAT screen
+// (rec.results), so every game has a result, including games where you never died. Older
+// recordings without results fall back to splitting wherever the (AI or hand-entered) map changes.
+function sessionsFrom(lib) {
+  const recs = Object.values(lib.games).sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
+  return recs.map(rec => {
+    const deaths = rec.deaths.map(d0 => ({ ...d0, game: rec.id }));
+    const results = rec.results || [];
+    let games = [];
+    if (results.length) {
+      games = results.map(r => ({ result: r.result, end: r.t, deaths: [],
+        rank: (rec.ranks || []).find(k => k.result_t === r.t) || null }));
+      const tail = { result: null, end: Infinity, deaths: [] };
+      for (const d of deaths) (games.find(g => d.t <= g.end + 2) || tail).deaths.push(d);
+      if (tail.deaths.length || rec.live) games.push(tail);  // live: the game being played now
+      for (const g of games) g.map = mostCommon(g.deaths.map(d => val(d, "map")).filter(known));
+    } else {
+      let cur = null;
+      for (const d of deaths) {
+        const m = known(val(d, "map")) ? val(d, "map") : null;
+        if (!cur || (m && cur.map && m !== cur.map)) { cur = { map: m, result: null, deaths: [] }; games.push(cur); }
+        if (!cur.map && m) cur.map = m;
+        cur.deaths.push(d);
+      }
+    }
+    games.forEach((g, i) => { g.n = i + 1; g.rec = rec; g.live = !!rec.live && !g.result && i === games.length - 1; });
+    return { rec, games, deaths: games.flatMap(g => g.deaths), split: results.length > 0 || games.some(g => g.map) };
+  });
+}
+const resultBadge = g => (g.result ? `<span class="res ${g.result === "victory" ? "win" : "loss"}">${RESULT[g.result]}</span>`
+  : g.live ? `<span class="res open">● In progress</span>` : "") + rankBadge(g.rank);
+const rankName = k => k && k.tier ? `${k.tier} ${k.division}` : "Rank";
+// Rank read from the competitive summary screen after the game; click it for the screenshot.
+function rankBadge(k) {
+  if (!k) return "";
+  const ch = k.change ? ` <b class="${k.change > 0 ? "up" : "down"}">${k.change > 0 ? "+" : ""}${Math.round(k.change)}%</b>` : "";
+  const tip = [k.role, rankName(k), k.progress != null ? `${k.progress}% to the next division` : "",
+    k.modifiers && k.modifiers.length ? k.modifiers.join(", ") : "", k.percentile ? `higher than ${k.percentile}% of players` : "",
+    ...(k.heroes || []).map(h => `${h.hero} SR ${h.sr ?? "?"}${h.change ? ` (${h.change > 0 ? "+" : ""}${h.change})` : ""}`)]
+    .filter(Boolean).join(" · ");
+  return `<a class="rank" href="/clips/${encodeURI(k.shot)}" target="_blank" title="${esc(tip)} · click for the screenshot">${esc(rankName(k))}${k.progress != null ? ` · ${Math.round(k.progress)}%` : ""}${ch}</a>`;
+}
+
+function fillSelect(sel, values, label) {
+  const cur = sel.value;
+  sel.innerHTML = `<option value="">${label}</option>` +
+    [...values.entries()].sort((a, b) => b[1] - a[1]).map(([v, n]) => `<option value="${esc(v)}">${esc(v)} (${n})</option>`).join("");
+  sel.value = values.has(cur) ? cur : "";
+}
+
+function render() {
+  const sessions = sessionsFrom(LIB);
+  const all = sessions.flatMap(s => s.games.flatMap(g => g.deaths.map(d => ({ d, g }))));
+  const count = k => { const m = new Map(); for (const { d, g } of all) { const v = k === "map" ? (known(val(d,"map")) ? val(d,"map") : g.map) : val(d, k);
+    if (known(v)) m.set(v, (m.get(v) || 0) + 1); } return m; };
+  const heroes = count("hero"), maps = count("map"), killers = count("killed_by");
+  fillSelect($("#f-hero"), heroes, "All heroes");
+  fillSelect($("#f-map"), maps, "All maps");
+  fillSelect($("#f-killer"), killers, "Any killer");
+  for (const [id, m] of [["#dl-hero", heroes], ["#dl-map", maps], ["#dl-killer", killers]])
+    $(id).innerHTML = [...m.keys()].sort().map(v => `<option value="${esc(v)}">`).join("");
+
+  const mis = new Map(MISTAKES.map(t => [t, 0]));
+  for (const { d } of all) for (const t of tagsOf(d)) mis.set(t, (mis.get(t) || 0) + 1);
+  const fmi = $("#f-mistake").value;
+  $("#f-mistake").innerHTML = `<option value="">Any mistake</option><option value="-">Not tagged yet</option>` +
+    [...mis.entries()].map(([t, n]) => `<option value="${esc(t)}">${esc(t)} (${n})</option>`).join("");
+  $("#f-mistake").value = fmi;
+
+  const fh = $("#f-hero").value, fm = $("#f-map").value, fk = $("#f-killer").value, q = $("#f-q").value.trim().toLowerCase();
+  const fr = $("#f-result").value;
+  const gameOk = g => !fr || g.result === fr;
+  const match = (d, g) => gameOk(g) && (!fh || val(d, "hero") === fh) && (!fm || (known(val(d, "map")) ? val(d, "map") : g.map) === fm) &&
+    (!fk || val(d, "killed_by") === fk) &&
+    (!fmi || (fmi === "-" ? !tagsOf(d).length : tagsOf(d).includes(fmi))) &&
+    (!q || ["hero","map","killed_by","summary","note"].some(k => String(val(d, k)).toLowerCase().includes(q)) ||
+      tagsOf(d).some(t => t.toLowerCase().includes(q)));
+
+  const nGames = Object.keys(LIB.games).length;
+  const allGames = sessions.flatMap(S => S.games);
+  const w = allGames.filter(g => g.result === "victory").length, l = allGames.filter(g => g.result === "defeat").length;
+  $("#stats").textContent = `${nGames} session${nGames === 1 ? "" : "s"} · ${all.length} deaths` + (w + l ? ` · ${w}–${l}` : "");
+  for (const b of document.querySelectorAll("#view button")) b.classList.toggle("on", b.dataset.v === VIEW);
+  const ai = $("#ai");
+  const who = LIB.tagger === "local" ? "local model" : LIB.tagger === "claude" ? "Claude" : null;
+  ai.textContent = who ? `AI tagging: ${who}` : "AI tagging off";
+  ai.className = "pill" + (who ? " on" : "");
+  ai.title = who ? `The ${who} tags map, hero and killer for each death, while you're out of a match (never during one).`
+    : "Install Ollama and pull a vision model (see README) to tag map, hero and killer locally, or set ANTHROPIC_API_KEY. You can still tag deaths by hand.";
+
+  VISIBLE = [];
+  if (VIEW === "stats") { $("#main").innerHTML = statsHTML(sessions, match, gameOk); return; }
+  const html = [];
+  const filtering = fh || fm || fk || q || fmi || fr;
+  for (const S of sessions) {
+    const shown = S.games.map(g => ({ g, ds: g.deaths.filter(d => match(d, g)) }))
+      .filter(x => x.ds.length || (!filtering && (x.g.result || x.g.live)) || (fr && !fh && !fm && !fk && !q && !fmi && gameOk(x.g)));
+    const nShown = shown.reduce((n, x) => n + x.ds.length, 0);
+    if (!nShown && filtering) continue;
+    const when = new Date(S.rec.recorded_at);
+    const heroes = [...new Set(S.deaths.map(d => val(d, "hero")).filter(known))];
+    const maps = S.games.map(g => g.map).filter(Boolean);
+    const key = S.rec.id;
+    const body = !S.deaths.length && !S.split ? `<div class="empty">No deaths detected in this recording.</div>`
+      : !S.split ? `<div class="grid">${shown.flatMap(x => x.ds).map(d => card(d, x0(S, d))).join("")}</div>`
+      : shown.map(({ g, ds }) => `<div class="sub"><h3>Game ${g.n} · ${esc(g.map || "Unknown map")}</h3>${resultBadge(g)}
+          <span>${ds.length}${ds.length !== g.deaths.length ? ` of ${g.deaths.length}` : ""} death${g.deaths.length === 1 ? "" : "s"}</span></div>
+          ${ds.length ? `<div class="grid">${ds.map(d => card(d, g)).join("")}</div>`
+            : `<div class="nodeaths">${g.deaths.length ? "No deaths match the filters." : g.live ? "No deaths yet." : "No deaths this game."}</div>`}`).join("");
+    html.push(`<section class="game${collapsed.has(key) ? " collapsed" : ""}" data-key="${esc(key)}">
+      <div class="game-head"><span class="chev">▾</span>
+        <h2>${when.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} · ${when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</h2>
+        ${S.rec.live ? `<span class="tag live" title="OBS is still recording this session. New deaths appear within about a minute.">● Live</span>` : ""}
+        ${S.split ? `<span class="when">${S.games.length} game${S.games.length === 1 ? "" : "s"}${(() => {
+          const w = S.games.filter(g => g.result === "victory").length, l = S.games.filter(g => g.result === "defeat").length;
+          return w + l ? ` · ${w}–${l}` : ""; })()}</span>` : ""}
+        ${[...new Set(maps)].map(m => `<span class="tag map">${esc(m)}</span>`).join("")}
+        ${heroes.map(h => `<span class="tag hero">${esc(h)}</span>`).join("")}
+        ${S.rec.ai_error ? `<span class="tag err" title="${esc(S.rec.ai_error)}">tagging failed</span>` : ""}
+        <span class="count">${nShown}${nShown !== S.deaths.length ? ` of ${S.deaths.length}` : ""} death${S.deaths.length === 1 ? "" : "s"}</span>
+      </div>
+      <div class="games">${body}</div>
+    </section>`);
+  }
+  $("#main").innerHTML = html.join("") || `<div class="empty">${all.length ? "No deaths match these filters." : "No deaths yet. Click “Scan for new recordings” to process recordings."}</div>`;
+}
+
+// ---- stats view ----
+// Games come from the VICTORY!/DEFEAT split, so only games with a result count toward per-game
+// numbers. Death breakdowns use every death matching the filters.
+function statsHTML(sessions, match, gameOk) {
+  const games = sessions.flatMap(S => S.games).filter(gameOk);
+  const done = games.filter(g => g.result);
+  const per = g => g.deaths.filter(d => match(d, g)).length;
+  const deaths = games.flatMap(g => g.deaths.filter(d => match(d, g)).map(d => ({ d, g })));
+  const wins = done.filter(g => g.result === "victory"), losses = done.filter(g => g.result === "defeat");
+  const avg = gs => gs.length ? (gs.reduce((n, g) => n + per(g), 0) / gs.length).toFixed(1) : "—";
+  // Time alive: gaps between consecutive deaths in the same game (the first death of a game has
+  // no known start, so it isn't counted).
+  const gaps = games.flatMap(g => g.deaths.slice(1).map((d, i) => d.t - g.deaths[i].t));
+  const med = median(gaps);
+  const tagged = deaths.filter(x => tagsOf(x.d).length).length;
+
+  const kpi = (k, v, d) => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${d}</div></div>`;
+  const kpis = [
+    kpi("Games", done.length ? `${wins.length}–${losses.length}` : "—",
+      done.length ? `${Math.round(100 * wins.length / done.length)}% won · ${done.length} with a result` : "No VICTORY!/DEFEAT screens found yet"),
+    kpi("Deaths per game", avg(done), done.length ? `over ${done.length} finished game${done.length === 1 ? "" : "s"}` : "needs finished games"),
+    kpi("Deaths per game in wins / losses", `${avg(wins)} / ${avg(losses)}`, `${wins.length} win${wins.length === 1 ? "" : "s"}, ${losses.length} loss${losses.length === 1 ? "" : "es"}`),
+    kpi("Median time between deaths", med == null ? "—" : fmt(med), `${gaps.length} gap${gaps.length === 1 ? "" : "s"} within games`),
+    kpi("Deaths tagged with a mistake", deaths.length ? `${Math.round(100 * tagged / deaths.length)}%` : "—", `${tagged} of ${deaths.length} · tag with keys 1–9 in the player`),
+  ].join("");
+
+  const bars = (title, note, values, unit = "deaths") => {
+    const m = new Map(); for (const v of values) if (known(v)) m.set(v, (m.get(v) || 0) + 1);
+    let rows = [...m.entries()].sort((a, b) => b[1] - a[1]);
+    if (rows.length > 8) rows = [...rows.slice(0, 7), ["Other", rows.slice(7).reduce((n, r) => n + r[1], 0)]];
+    const max = Math.max(1, ...rows.map(r => r[1])), total = values.length || 1;
+    const body = rows.length ? rows.map(([k, n]) => `<div class="brow" title="${esc(k)}: ${n} ${unit} (${Math.round(100 * n / total)}%)">
+        <span class="bl">${esc(k)}</span><span class="bt"><i style="width:${(100 * n / max).toFixed(1)}%"></i></span><span class="bv">${n}</span></div>`).join("")
+      : `<div class="note">Nothing tagged yet.</div>`;
+    return `<div class="panel"><h3>${title}</h3><div class="note">${note}</div>${body}</div>`;
+  };
+  const panels = [
+    bars("Mistakes", "Your tags on the deaths matching the filters", deaths.flatMap(x => tagsOf(x.d)), "tags"),
+    bars("Killed by", "Hero that got the kill", deaths.map(x => val(x.d, "killed_by"))),
+    bars("Your hero", "Hero you were playing when you died", deaths.map(x => val(x.d, "hero"))),
+    bars("Map", "Map you died on", deaths.map(x => known(val(x.d, "map")) ? val(x.d, "map") : x.g.map)),
+  ].join("");
+
+  const rows = sessions.map(S => {
+    const gs = S.games.filter(gameOk), fin = gs.filter(g => g.result);
+    const w = fin.filter(g => g.result === "victory").length, n = gs.reduce((a, g) => a + per(g), 0);
+    if (!gs.length) return "";
+    const mx = Math.max(1, ...gs.map(per)), bw = 7, gap = 2, H = 22;
+    const spark = `<svg class="spark" width="${gs.length * (bw + gap)}" height="${H}" role="img" aria-label="Deaths per game">${gs.map((g, i) => {
+      const h = Math.max(2, Math.round((H - 2) * per(g) / mx));
+      return `<rect class="${g.result === "defeat" ? "loss" : ""}" x="${i * (bw + gap)}" y="${H - h}" width="${bw}" height="${h}" rx="2">
+        <title>Game ${g.n}${g.map ? " · " + esc(g.map) : ""} · ${g.result ? RESULT[g.result] : g.live ? "in progress" : "no result"} · ${per(g)} death${per(g) === 1 ? "" : "s"}</title></rect>`;
+    }).join("")}</svg>`;
+    const when = new Date(S.rec.recorded_at);
+    return `<tr><td>${when.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} ${when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}${S.rec.live ? " ●" : ""}</td>
+      <td class="n">${gs.length}</td><td class="n">${fin.length ? `${w}–${fin.length - w}` : "—"}</td><td class="n">${n}</td>
+      <td class="n">${fin.length ? (fin.reduce((a, g) => a + per(g), 0) / fin.length).toFixed(1) : "—"}</td><td>${spark}</td></tr>`;
+  }).join("");
+
+  return `<div class="kpis">${kpis}</div>${rankChart(sessions)}<div class="panels">${panels}</div>
+    <div class="panel"><h3>Sessions</h3><div class="note">Bars: deaths in each game, oldest first; grey bars are losses. Hover a bar for its game.</div>
+    <table class="sess"><thead><tr><th>Session</th><th class="n">Games</th><th class="n">W–L</th><th class="n">Deaths</th><th class="n">Deaths / game</th><th>Each game</th></tr></thead>
+    <tbody>${rows}</tbody></table></div>`;
+}
+
+// Rank over time, one line per role. The y axis counts divisions (each division is 100% of
+// rank progress), so a rank-up is a step up of one row and progress inside a division is the rest.
+const TIERS = ["Bronze", "Silver", "Gold", "Platinum", "Diamond", "Master", "Grandmaster", "Champion"];
+function rankChart(sessions) {
+  const pts = sessions.slice().reverse().flatMap(S => (S.rec.ranks || []).map(k => ({ k, when: new Date(S.rec.recorded_at).getTime() + k.t * 1000 })))
+    .filter(p => p.k.value != null).sort((a, b) => a.when - b.when);
+  if (!pts.length) return `<div class="panel"><h3>Rank</h3><div class="note">No competitive summary screens found yet. Your rank is read from the screen after each competitive game (it needs to be on screen for a second or two).</div></div>`;
+  const W = 900, H = 220, P = { l: 110, r: 16, t: 12, b: 24 };
+  const vs = pts.map(p => p.k.value), lo = Math.floor(Math.min(...vs)) - 0.25, hi = Math.ceil(Math.max(...vs)) + 0.25;
+  const x = i => P.l + (pts.length === 1 ? (W - P.l - P.r) / 2 : i * (W - P.l - P.r) / (pts.length - 1));
+  const y = v => P.t + (hi - v) * (H - P.t - P.b) / (hi - lo);
+  const div = v => { const n = Math.floor(v + 1e-9), t = TIERS[Math.floor(n / 5)] || "Champion"; return `${t} ${5 - (n % 5)}`; };
+  let grid = "";
+  for (let v = Math.ceil(lo); v <= hi; v++) grid += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" class="gl"/><text x="${P.l - 8}" y="${(y(v) + y(Math.min(v + 1, hi))) / 2 + 4}" text-anchor="end">${v + 1 <= hi ? div(v) : ""}</text>`;
+  const roles = [...new Set(pts.map(p => p.k.role || "Unknown role"))];
+  const lines = roles.map((r, ri) => {
+    const mine = pts.map((p, i) => ({ p, i })).filter(o => (o.p.k.role || "Unknown role") === r);
+    const path = mine.map((o, j) => `${j ? "L" : "M"}${x(o.i).toFixed(1)},${y(o.p.k.value).toFixed(1)}`).join("");
+    const dots = mine.map(o => `<a href="/clips/${encodeURI(o.p.k.shot)}" target="_blank"><circle cx="${x(o.i)}" cy="${y(o.p.k.value)}" r="4" class="r${ri}"><title>${esc(new Date(o.p.when).toLocaleString())} · ${esc(r)} · ${esc(rankName(o.p.k))} ${o.p.k.progress ?? "?"}%${o.p.k.change ? ` (${o.p.k.change > 0 ? "+" : ""}${Math.round(o.p.k.change)})` : ""} · click for the screenshot</title></circle></a>`).join("");
+    return `<path d="${path}" class="r${ri}"/>${dots}`;
+  }).join("");
+  const last = roles.map(r => { const k = pts.filter(p => (p.k.role || "Unknown role") === r).at(-1).k; return `${esc(r)}: <b>${esc(rankName(k))} · ${Math.round(k.progress ?? 0)}%</b>`; }).join(" &nbsp; ");
+  return `<div class="panel"><h3>Rank</h3><div class="note">Now: ${last}. Each row is one division; points are competitive games, oldest first. Click a point for its summary screenshot.</div>
+    <svg class="rankchart" viewBox="0 0 ${W} ${H}">${grid}${lines}</svg></div>`;
+}
+
+const x0 = (S, d) => S.games.find(g => g.deaths.includes(d));
+
+function card(d, g) {
+  const i = VISIBLE.push({ d, g }) - 1;
+  const hero = val(d, "hero"), killer = val(d, "killed_by"), sum = val(d, "note") || val(d, "summary");
+  const len = Math.round(d.clip_end - d.clip_start);
+  return `<article class="card" data-i="${i}">
+    <div class="thumb"><img loading="lazy" src="/clips/${encodeURI(d.poster)}" alt="">
+      <span class="num">#${d.index}</span><span class="at">${fmt(d.t)} · ${len}s</span>
+      <div class="play"><i></i></div></div>
+    <div class="meta">
+      <div class="row">${known(hero) ? `<span class="tag hero">${esc(hero)}</span>` : `<span class="tag">hero?</span>`}
+        ${known(val(d, "map")) && val(d, "map") !== g.map ? `<span class="tag map">${esc(val(d, "map"))}</span>` : ""}
+        ${edited(d) ? `<span class="edited">edited</span>` : ""}</div>
+      ${known(killer) ? `<div class="killer">Killed by <b>${esc(killer)}</b></div>` : ""}
+      ${sum ? `<div class="sum">${esc(sum)}</div>` : ""}
+      ${tagsOf(d).length ? `<div class="row" style="margin-top:6px">${tagsOf(d).map(t => `<span class="tag mis">${esc(t)}</span>`).join("")}</div>` : ""}
+    </div></article>`;
+}
+
+const collapsed = new Set(JSON.parse(localStorage.getItem("collapsed") || "[]"));
+$("#main").addEventListener("click", e => {
+  const head = e.target.closest(".game-head");
+  if (head) {
+    const sec = head.parentElement, k = sec.dataset.key;
+    collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k);
+    sec.classList.toggle("collapsed");
+    localStorage.setItem("collapsed", JSON.stringify([...collapsed]));
+    return;
+  }
+  const c = e.target.closest(".card");
+  if (c) open(+c.dataset.i);
+});
+$("#toggle-all").onclick = () => {
+  const secs = [...document.querySelectorAll(".game")];
+  const collapse = secs.some(s => !s.classList.contains("collapsed"));
+  for (const s of secs) { s.classList.toggle("collapsed", collapse); collapse ? collapsed.add(s.dataset.key) : collapsed.delete(s.dataset.key); }
+  localStorage.setItem("collapsed", JSON.stringify([...collapsed]));
+  $("#toggle-all").textContent = collapse ? "Expand all" : "Collapse all";
+};
+for (const id of ["#f-hero", "#f-map", "#f-killer", "#f-mistake", "#f-result"]) $(id).onchange = render;
+let VIEW = new URLSearchParams(location.search).get("view") || localStorage.getItem("view") || "clips";
+$("#view").onclick = e => { const b = e.target.closest("button"); if (!b) return;
+  VIEW = b.dataset.v; localStorage.setItem("view", VIEW); render(); };
+$("#f-q").oninput = render;
+
+// ---- player ----
+function open(i) {
+  if (i < 0 || i >= VISIBLE.length) return;
+  CUR = i;
+  const { d, g } = VISIBLE[i];
+  const v = $("#player");
+  v.poster = `/clips/${encodeURI(d.poster)}`;
+  v.src = `/clips/${encodeURI(d.clip)}`;
+  v.play().catch(() => {});
+  $("#p-title").textContent = `Death #${d.index} at ${fmt(d.t)}`;
+  $("#p-sub").textContent = `${g.map || "Unknown map"} · ${new Date(g.rec.recorded_at).toLocaleString()}`;
+  $("#e-hero").value = val(d, "hero"); $("#e-map").value = val(d, "map");
+  $("#e-killer").value = val(d, "killed_by"); $("#e-note").value = val(d, "note");
+  $("#p-ai").innerHTML = d.ai
+    ? `Claude (${esc(d.ai.confidence)} confidence): ${esc(d.ai.summary || "")}<br>Tagged ${esc(d.ai.hero)} on ${esc(d.ai.map)}, killed by ${esc(d.ai.killed_by)}`
+    : (LIB.ai_available ? "Not tagged yet. It gets tagged once you are out of a match." : "AI tagging is off. Fill these in by hand if you like.");
+  $("#prev").disabled = i === 0; $("#next").disabled = i === VISIBLE.length - 1;
+  renderTags();
+  lastT = 0;
+  $("#modal").classList.add("open");
+}
+function close() { $("#player").pause(); $("#modal").classList.remove("open"); CUR = -1; }
+
+// ---- playback controls ----
+// The death is at (t - clip_start) seconds into the clip. Clips run on a few seconds past it
+// (the kill cam); with "Kill cam" off, playback stops right at the death.
+const deathAt = () => { const { d } = VISIBLE[CUR]; return Math.max(0, d.t - d.clip_start); };
+const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
+let RATE = +(localStorage.getItem("rate") || 1);
+let KILLCAM = localStorage.getItem("killcam") !== "0";
+let LOOP = localStorage.getItem("loop") === "1";
+let lastT = 0, osdTimer = 0;
+function osd(text) {
+  const o = $("#osd"); o.textContent = text; o.classList.add("show");
+  clearTimeout(osdTimer); osdTimer = setTimeout(() => o.classList.remove("show"), 700);
+}
+function setRate(r, show = true) {
+  RATE = r; localStorage.setItem("rate", r);
+  const v = $("#player"); v.playbackRate = v.defaultPlaybackRate = r;
+  for (const b of document.querySelectorAll("#rates .btn")) b.classList.toggle("on", +b.dataset.r === r);
+  if (show) osd(`${r}×`);
+}
+$("#rates").innerHTML = [0.25, 0.5, 1].map(r => `<button class="btn" data-r="${r}">${r === 0.25 ? "¼" : r === 0.5 ? "½" : "1"}×</button>`).join("");
+$("#rates").onclick = e => { const b = e.target.closest("button"); if (b) setRate(+b.dataset.r); };
+function setKillcam(on) { KILLCAM = on; localStorage.setItem("killcam", on ? "1" : "0"); $("#o-killcam").checked = on; }
+function setLoop(on) { LOOP = on; localStorage.setItem("loop", on ? "1" : "0"); $("#o-loop").checked = on; $("#player").loop = on; }
+$("#o-killcam").onchange = e => { setKillcam(e.target.checked); osd(KILLCAM ? "Kill cam on" : "Stop at death"); };
+$("#o-loop").onchange = e => { setLoop(e.target.checked); osd(LOOP ? "Loop on" : "Loop off"); };
+function replay() { const v = $("#player"); v.currentTime = Math.max(0, deathAt() - 3); lastT = v.currentTime; v.play().catch(() => {}); }
+$("#o-replay").onclick = replay;
+function step(frames) { const v = $("#player"); v.pause(); v.currentTime = Math.max(0, v.currentTime + frames / 60); lastT = v.currentTime; }
+{
+  const v = $("#player");
+  v.addEventListener("loadedmetadata", () => { v.playbackRate = v.defaultPlaybackRate = RATE; v.loop = LOOP; });
+  v.addEventListener("seeked", () => { lastT = v.currentTime; });
+  // Stop exactly at the death when the kill cam is off: check every frame while playing.
+  const tick = () => {
+    if (CUR >= 0 && !KILLCAM && !v.paused) {
+      const at = deathAt();
+      if (lastT < at && v.currentTime >= at) {
+        if (LOOP) { v.currentTime = 0; } else { v.pause(); v.currentTime = at; }
+      }
+    }
+    lastT = v.currentTime;
+    v.requestVideoFrameCallback ? v.requestVideoFrameCallback(tick) : setTimeout(tick, 30);
+  };
+  v.requestVideoFrameCallback ? v.requestVideoFrameCallback(tick) : setTimeout(tick, 30);
+  setRate(RATE, false); setKillcam(KILLCAM); setLoop(LOOP);
+}
+
+// ---- mistake tags ----
+function renderTags() {
+  const tags = new Set(tagsOf(VISIBLE[CUR].d));
+  const extra = [...tags].filter(t => !MISTAKES.includes(t));
+  $("#p-tags").innerHTML = [...MISTAKES, ...extra].map((t, i) =>
+    `<span class="chip${tags.has(t) ? " on" : ""}" data-t="${esc(t)}">${i < 9 ? `<b>${i + 1}</b>` : ""}${esc(t)}</span>`).join("");
+}
+$("#p-tags").onclick = e => { const c = e.target.closest(".chip"); if (c) toggleTag(c.dataset.t); };
+async function toggleTag(t) {
+  const tags = new Set(tagsOf(VISIBLE[CUR].d));
+  tags.has(t) ? tags.delete(t) : tags.add(t);
+  osd(`${tags.has(t) ? "+" : "−"} ${t}`);
+  await saveOverride({ tags: [...tags] });
+}
+$("#p-close").onclick = () => close();
+$("#prev").onclick = () => open(CUR - 1);
+$("#next").onclick = () => open(CUR + 1);
+document.addEventListener("keydown", e => {
+  const typing = e.target.tagName === "INPUT" && !["checkbox", "button"].includes(e.target.type);
+  if (CUR < 0 || typing) { if (e.key === "Escape" && CUR >= 0) e.target.blur(); return; }
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  const v = $("#player"), k = e.key;
+  const handled = () => { e.preventDefault(); e.stopPropagation(); };
+  if (k === "Escape") close();
+  else if (k === "ArrowLeft") { handled(); open(CUR - 1); }
+  else if (k === "ArrowRight") { handled(); open(CUR + 1); }
+  else if (k === " ") { handled(); v.paused ? v.play().catch(() => {}) : v.pause(); }
+  else if (k === ",") { handled(); step(-1); }
+  else if (k === ".") { handled(); step(1); }
+  else if (k === "[" || k === "]") {
+    handled();
+    const i = RATES.indexOf(RATE), j = Math.max(0, Math.min(RATES.length - 1, (i < 0 ? 4 : i) + (k === "]" ? 1 : -1)));
+    setRate(RATES[j]);
+  }
+  else if (k === "\\") { handled(); setRate(1); }
+  else if (k === "r" || k === "R") { handled(); replay(); }
+  else if (k === "k" || k === "K") { handled(); setKillcam(!KILLCAM); osd(KILLCAM ? "Kill cam on" : "Stop at death"); }
+  else if (k === "l" || k === "L") { handled(); setLoop(!LOOP); osd(LOOP ? "Loop on" : "Loop off"); }
+  else if (/^[1-9]$/.test(k) && MISTAKES[+k - 1]) { handled(); toggleTag(MISTAKES[+k - 1]); }
+}, true);
+
+async function saveOverride(body) {
+  const { d } = VISIBLE[CUR];
+  const r = await fetch(`/api/death/${encodeURIComponent(d.game)}/${d.index}`, { method: "POST", body: JSON.stringify(body) });
+  if (!r.ok) return alert("Could not save edit");
+  const saved = await r.json();
+  const rec = LIB.games[d.game];
+  rec.deaths[rec.deaths.findIndex(x => x.index === d.index)] = saved;
+  const keep = CUR;
+  render();
+  // Re-point the open player at the refreshed entry without restarting the video.
+  const j = VISIBLE.findIndex(x => x.d.game === d.game && x.d.index === d.index);
+  CUR = j >= 0 ? j : keep;
+  if (CUR >= 0 && CUR < VISIBLE.length) renderTags();
+}
+const FIELDS = { "#e-hero": "hero", "#e-map": "map", "#e-killer": "killed_by", "#e-note": "note" };
+for (const [sel, k] of Object.entries(FIELDS)) {
+  $(sel).addEventListener("change", () => {
+    const { d } = VISIBLE[CUR];
+    const value = $(sel).value.trim();
+    // Saving the AI's own value again isn't an edit: clear the override instead.
+    saveOverride({ [k]: d.ai && d.ai[k] === value ? "" : value });
+  });
+}
+
+// ---- data + rescans ----
+let LIB_TEXT = "";
+async function load() {
+  const text = await (await fetch("/api/library")).text();
+  if (text === LIB_TEXT) return;  // nothing changed: don't redraw (keeps the page still during quiet rescans)
+  LIB_TEXT = text; LIB = JSON.parse(text);
+  if (CUR < 0) return render();
+  // Player open: redraw behind it and keep pointing at the same clip, so new clips are reachable with Next.
+  const { d } = VISIBLE[CUR];
+  render();
+  const j = VISIBLE.findIndex(x => x.d.game === d.game && x.d.index === d.index);
+  if (j >= 0) { CUR = j; $("#prev").disabled = j === 0; $("#next").disabled = j === VISIBLE.length - 1; }
+  else close();  // the clip was removed by the rescan
+}
+
+// ---- hot reload: when ui.html changes on disk, reload and come back to the same place ----
+let UI_VER = null;
+function checkUi(s) {
+  if (UI_VER === null) { UI_VER = s.ui; return; }
+  if (s.ui === UI_VER || document.activeElement?.tagName === "INPUT") return;  // don't drop a half-typed edit
+  const v = $("#player"), cur = CUR >= 0 ? VISIBLE[CUR].d : null;
+  sessionStorage.setItem("hot", JSON.stringify({
+    scroll: scrollY, clip: cur && { game: cur.game, index: cur.index, t: v.currentTime, paused: v.paused } }));
+  location.reload();
+}
+function restoreHot() {
+  const h = JSON.parse(sessionStorage.getItem("hot") || "null");
+  sessionStorage.removeItem("hot");
+  if (!h) return;
+  scrollTo(0, h.scroll);
+  if (!h.clip) return;
+  const i = VISIBLE.findIndex(x => x.d.game === h.clip.game && x.d.index === h.clip.index);
+  if (i < 0) return;
+  open(i);
+  const v = $("#player");
+  v.addEventListener("loadedmetadata", () => { v.currentTime = h.clip.t; if (h.clip.paused) v.pause(); }, { once: true });
+}
+let polling = false;
+async function poll() {
+  if (polling) return; polling = true;
+  const logEl = $("#buildlog"), btn = $("#rescan");
+  let last = "";
+  while (true) {
+    const s = await (await fetch("/api/build")).json();
+    checkUi(s);
+    btn.disabled = s.running; btn.textContent = s.running ? "Scanning…" : "Scan for new recordings";
+    // Rescans that find nothing new only log "Skipping…"/"Library:" lines: keep those hidden.
+    const busy = s.log.some(l => !/^(Skipping |Library: |No ANTHROPIC_API_KEY)/.test(l));
+    logEl.style.display = busy ? "block" : "none";
+    logEl.textContent = s.log.slice(-4).join("\n");
+    const sig = s.log.length + ":" + s.running;
+    if (sig !== last) { last = sig; await load(); }
+    if (!s.running) break;
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  setTimeout(() => { if (!$("#rescan").disabled) $("#buildlog").style.display = "none"; }, 8000);
+  polling = false;
+}
+$("#rescan").onclick = async () => { await fetch("/api/build", { method: "POST" }); poll(); };
+// Link to a clip: #clip=<session id>/<death number>
+function openFromHash() {
+  const m = decodeURIComponent(location.hash).match(/^#clip=(.+)\/(\d+)$/);
+  if (!m) return;
+  const i = VISIBLE.findIndex(x => x.d.game === m[1] && x.d.index === +m[2]);
+  if (i >= 0) open(i);
+}
+load().then(() => { restoreHot(); openFromHash(); poll(); });
+// The server rescans every 30s, and every second while OBS is recording; pick those up here
+// (the page only redraws when library.json changed), and watch for ui.html edits.
+setInterval(async () => {
+  if (polling) return;
+  try { const s = await (await fetch("/api/build")).json(); checkUi(s); if (s.running) poll(); else load(); } catch {}
+}, 1000);
+</script>
+</body>
+</html>

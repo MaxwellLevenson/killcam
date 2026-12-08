@@ -1,0 +1,6 @@
+.venv/
+output/
+__pycache__/
+*.mp4
+*.mkv
+clips/

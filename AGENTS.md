@@ -1,0 +1,31 @@
+# Agent notes
+
+Overwatch death reviewer: finds deaths in OBS recordings, clips them, and serves a local
+review UI (`python -m vod_analyzer ui`, http://127.0.0.1:8765). Python package in
+`vod_analyzer/`, single-page UI in `vod_analyzer/ui.html`.
+
+## Keep the README current
+
+- Every user-facing feature, command, option, hotkey or setting goes in `README.md`
+  in the same change that adds it. Describe what it does and how to use it, not how it is built.
+- Changing or removing a feature: update or delete its README text too. The README
+  describes the app as it is now.
+- Log each change in the **Feature log** at the end of `README.md`: one line,
+  newest first, `YYYY-MM-DD: what changed`.
+- Ideas not built yet go in **Ideas / backlog** in `README.md`. Move an item out of the
+  backlog when it is built.
+
+## Working on the code
+
+- Run the UI from the repo root: `.\.venv\Scripts\python -m vod_analyzer ui`. It writes
+  `clips\` and `output\` relative to the working directory.
+- Edits to `ui.html` reload open pages by themselves. Edits to Python files need a
+  restart of the UI server.
+- Detector test: `.\.venv\Scripts\python -m tests.test_detect` (no pytest installed).
+- Recordings live in `C:\Users\Max\Videos` (OBS, Fragmented MP4). Treat them as read-only.
+- Caches: `output\<recording>\scan.npz` (health-bar scan plus VICTORY!/DEFEAT/summary-screen
+  scores `res_*`), `output\<recording>\confirmed.json` (death-banner checks),
+  `output\<recording>\ranks.json` (rank-screen reads), `clips\library.json` (deaths, results,
+  ranks, AI tags, hand edits). Bump `SCAN_VERSION` in `cli.py` when `detect.frame_stats`
+  changes, `RANKS_VERSION` in `library.py` when `rank.read_rank` changes.
+- Tagging: `tagger_local.py` (Ollama, preferred) or `tagger.py` (Claude). It only runs out of a match.
