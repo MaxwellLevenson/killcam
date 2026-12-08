@@ -14,7 +14,7 @@ It only reads video files you recorded (OBS, ShadowPlay, etc.). It never touches
 
 ## Killcam.exe (no Python needed)
 
-To run Killcam on another Windows 10/11 PC, give it `Killcam.zip`. It holds everything (Python, OpenCV, ffmpeg) in one folder, about 290 MB unpacked:
+**[Download Killcam.zip](https://github.com/MaxwellLevenson/killcam/releases/latest/download/Killcam.zip)** (latest release) to run Killcam on any Windows 10/11 PC. It holds everything (Python, OpenCV, ffmpeg) in one folder, about 290 MB unpacked:
 
 1. Unzip it anywhere, open the `Killcam` folder and double-click **Killcam.exe**.
 2. Windows may say "Windows protected your PC" because the exe isn't signed: click **More info → Run anyway**.
