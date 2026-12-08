@@ -22,6 +22,7 @@ if ($LASTEXITCODE) { throw "PyInstaller failed" }
 
 # Killcam's license and the licenses of everything bundled, next to Killcam.exe.
 Copy-Item LICENSE.md dist\Killcam\LICENSE.md
+Copy-Item "packaging\Setup Killcam.cmd" "dist\Killcam\Setup Killcam.cmd"
 & $py packaging\notices.py dist\Killcam\THIRD-PARTY-NOTICES.txt
 if ($LASTEXITCODE) { throw "notices failed" }
 

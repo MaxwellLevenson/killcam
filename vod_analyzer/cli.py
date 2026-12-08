@@ -247,6 +247,12 @@ def cmd_shortcut(args) -> None:
     print(f"Created {res.stdout.strip()}")
 
 
+def cmd_setup(args) -> None:
+    from . import setup
+
+    setup.run(Path(args.videos_dir))
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(prog="vod_analyzer", description="Find your deaths in an Overwatch recording and get coaching on them.")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -319,6 +325,10 @@ def main(argv: list[str] | None = None) -> None:
     p_sc = sub.add_parser("shortcut", help="Put a \"Play Overwatch (Killcam)\" shortcut on the desktop that runs `play`")
     p_sc.add_argument("--name", default="Play Overwatch (Killcam)")
     p_sc.set_defaults(func=cmd_shortcut)
+
+    p_setup = sub.add_parser("setup", help="One-time setup: OBS recording settings, OBS control, game capture, Play shortcut")
+    p_setup.add_argument("--videos-dir", default=str(DEFAULT_VIDEOS_DIR), help=argparse.SUPPRESS)
+    p_setup.set_defaults(func=cmd_setup)
 
     args = ap.parse_args(argv)
     args.func(args)

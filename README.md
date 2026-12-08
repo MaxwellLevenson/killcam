@@ -16,9 +16,19 @@ It only reads video files you recorded (OBS, ShadowPlay, etc.). It never touches
 
 **[Download Killcam.zip](https://github.com/MaxwellLevenson/killcam/releases/latest/download/Killcam.zip)** (latest release) to run Killcam on any Windows 10/11 PC. It holds everything (Python, OpenCV, ffmpeg) in one folder, about 290 MB unpacked:
 
-1. Unzip it anywhere, open the `Killcam` folder and double-click **Killcam.exe**.
-2. Windows may say "Windows protected your PC" because the exe isn't signed: click **More info → Run anyway**.
-3. A console window opens and the death library opens in the browser. It reads recordings from `Videos` and from OBS-named recordings one folder down (e.g. `Videos\OBS`). Close the console window to quit. Double-clicking again while it runs just opens the browser. Run `Killcam.exe shortcut` once for a desktop shortcut that starts OBS recording, Killcam and Overwatch together (see "Play shortcut" below).
+1. Unzip it somewhere permanent (e.g. `C:\Killcam`, not Downloads: the desktop shortcut points there).
+2. Open the `Killcam` folder and double-click **Setup Killcam.cmd**. Windows may say "Windows protected your PC" because Killcam isn't signed: click **More info → Run anyway**.
+3. The setup asks before each change and skips what's already done, so it's safe to run again:
+   - installs OBS Studio (with winget) if it's missing, and opens it once if it has never been set up;
+   - sets OBS to record **Fragmented MP4** into a folder Killcam watches (`Videos\OBS`), so deaths show up while you play;
+   - turns on OBS control (see "Record from Killcam" below);
+   - adds a **Game Capture** source for Overwatch if OBS captures nothing yet;
+   - puts a **Play Overwatch (Killcam)** shortcut on the desktop.
+
+   OBS has to be closed while its settings change; the setup offers to close it. OBS's own files are backed up first, as `<file>.killcam-backup`.
+4. From then on, double-click **Play Overwatch (Killcam)** instead of Battle.net's Play button: OBS starts recording, Killcam starts, and Overwatch launches. Quitting Overwatch stops the recording.
+
+To look at your deaths, open http://127.0.0.1:8765 or double-click **Killcam.exe** (it starts Killcam and opens the browser, or just opens the browser if Killcam is already running). Killcam reads recordings from `Videos` and from OBS-named recordings one folder down (e.g. `Videos\OBS`). Close its console window to quit. `Killcam.exe setup` from a terminal runs the same setup.
 
 Clips and caches go to `%LOCALAPPDATA%\Killcam` (clips take a few GB per long session). From a terminal, the exe takes the same commands as `python -m vod_analyzer`, e.g. `Killcam.exe ui --videos-dir D:\Recordings`. AI tagging works if Ollama is installed (see below) or `ANTHROPIC_API_KEY` is set. Reading the rank screen uses Windows' own OCR, which needs the English language pack (there by default on English Windows).
 
@@ -30,6 +40,7 @@ To build it: `.\packaging\build.ps1` from the repo root writes `dist\Killcam\` a
 python -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
 $env:ANTHROPIC_API_KEY = "sk-ant-..."   # from https://platform.claude.com
+.\.venv\Scripts\python -m vod_analyzer setup   # OBS settings, OBS control, game capture, Play shortcut (see Killcam.exe above)
 ```
 
 ## Usage
@@ -165,6 +176,7 @@ Killcam is under the [PolyForm Strict License 1.0.0](LICENSE.md): free for any n
 
 ## Feature log
 
+- 2026-12-07: Setup script (`Setup Killcam.cmd` / `Killcam.exe setup` / `python -m vod_analyzer setup`): installs and configures OBS for Killcam, turns on OBS control, adds a game capture and makes the Play shortcut.
 - 2026-12-07: Licensed under PolyForm Strict 1.0.0 (noncommercial use only); Killcam.zip includes the licenses of all bundled software.
 - 2026-12-07: Record / Stop recording in OBS from Killcam (one-time "Turn on OBS control"); `play` command and a desktop "Play Overwatch (Killcam)" shortcut that starts OBS recording, Killcam and Overwatch, and stops the recording when Overwatch closes.
 - 2026-12-07: Header shows how many recordings were found and whether OBS is closed, open or recording, with warnings when OBS records somewhere or in a format Killcam can't follow.
