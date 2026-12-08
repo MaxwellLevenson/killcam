@@ -1,6 +1,6 @@
-# Overwatch VOD analyzer
+# Killcam
 
-Finds every death in a recording of your own gameplay and asks Claude to explain what went wrong, then looks for patterns across the session.
+Killcam is an Overwatch VOD analyzer. It finds every death in a recording of your own gameplay and asks Claude to explain what went wrong, then looks for patterns across the session.
 
 It only reads video files you recorded (OBS, ShadowPlay, etc.). It never touches the game client.
 
@@ -11,6 +11,18 @@ It only reads video files you recorded (OBS, ShadowPlay, etc.). It never touches
 3. **Review (Claude).** Each death's frames go to Claude Opus 5.5 with vision, which returns a structured review: cause, killer, what happened, the mistake, and what to do instead.
 4. **Summarise.** One more call finds recurring patterns and gives you 1-3 focus areas with drills.
 5. **Report.** `output/<video>/report.html` shows the frames, the coaching, and a video player at each moment.
+
+## Killcam.exe (no Python needed)
+
+To run Killcam on another Windows 10/11 PC, give it `Killcam.zip`. It holds everything (Python, OpenCV, ffmpeg) in one folder, about 290 MB unpacked:
+
+1. Unzip it anywhere, open the `Killcam` folder and double-click **Killcam.exe**.
+2. Windows may say "Windows protected your PC" because the exe isn't signed: click **More info → Run anyway**.
+3. A console window opens and the death library opens in the browser. It reads recordings from `Videos` and from OBS-named recordings one folder down (e.g. `Videos\OBS`). Close the console window to quit. Double-clicking again while it runs just opens the browser.
+
+Clips and caches go to `%LOCALAPPDATA%\Killcam` (clips take a few GB per long session). From a terminal, the exe takes the same commands as `python -m vod_analyzer`, e.g. `Killcam.exe ui --videos-dir D:\Recordings`. AI tagging works if Ollama is installed (see below) or `ANTHROPIC_API_KEY` is set. Reading the rank screen uses Windows' own OCR, which needs the English language pack (there by default on English Windows).
+
+To build it: `.\packaging\build.ps1` from the repo root writes `dist\Killcam\` and `dist\Killcam.zip`.
 
 ## Setup
 
@@ -34,13 +46,13 @@ $env:ANTHROPIC_API_KEY = "sk-ant-..."   # from https://platform.claude.com
 ... analyze match.mp4 --max-deaths 5
 ```
 
-### Death library UI (every game, grouped)
+### Killcam UI: the death library (every game, grouped)
 
 ```powershell
 .\.venv\Scripts\python -m vod_analyzer ui
 ```
 
-Opens `http://127.0.0.1:8765` and, in the background, processes every recording in `C:\Users\Max\Videos` (OBS's folder) that it hasn't seen yet:
+Opens `http://127.0.0.1:8765` and, in the background, processes every recording in your `Videos` folder (`%USERPROFILE%\Videos`, OBS's default) that it hasn't seen yet. It also looks one folder down (e.g. `Videos\OBS`) for files with OBS's default name (`2026-12-06 18-52-43.mp4`), so other apps' folders there are left alone. Moving or deleting a recording keeps its session, clips and edits; delete its folder in `clips\` to remove it from the library:
 
 - finds each death (health bar + death banner, as below) and cuts a clip from **15s before the death to 6s after it** (the kill cam) into `clips\<recording>\`, plus a thumbnail;
 - finds each **VICTORY!** / **DEFEAT** screen, so every session is split into games with a result, including games where you never died. This is free and offline;
@@ -78,16 +90,16 @@ The speed, kill cam and loop settings are remembered. Mistake tags show on the c
 
 Recordings processed before results and ranks were detected are caught up in the background, newest first, but only while OBS isn't recording (it pauses as soon as a recording starts). It reads about 13× faster than real time, so a 2-hour session takes about 10 minutes; the results and ranks appear as each recording finishes.
 
-Everything is stored in `clips\library.json`. `python -m vod_analyzer library` does the same processing without the UI. Options for both: `--videos-dir`, `--before 15`, `--after 6`, `--no-ai`.
+Everything is stored in `clips\library.json`. If it is lost, the next scan rebuilds it from the caches and reuses the clips already in `clips\` instead of cutting them again; hand edits and AI tags can't be rebuilt, so back the file up if you care about them. `python -m vod_analyzer library` does the same processing without the UI. Options for both: `--videos-dir`, `--before 15`, `--after 6`, `--no-ai`.
 
 ### Death clips (free, no Claude)
 
 ```powershell
 # Clip 15s before each death (+2s after, to see the killer) into clips\<recording name>\
-.\.venv\Scripts\python -m vod_analyzer clip "C:\Users\Max\Videos\match.mp4"
+.\.venv\Scripts\python -m vod_analyzer clip "$env:USERPROFILE\Videos\match.mp4"
 
 # Several recordings at once: one folder per recording
-.\.venv\Scripts\python -m vod_analyzer clip (Get-ChildItem C:\Users\Max\Videos\*.mp4)
+.\.venv\Scripts\python -m vod_analyzer clip (Get-ChildItem "$env:USERPROFILE\Videos\*.mp4")
 
 # Different window
 ... clip match.mp4 --before 20 --after 4
@@ -134,10 +146,15 @@ Builds a synthetic video with two grey "death" stretches and a black fade, and c
 - Learn hero / killer tags from your own labels (HUD icons, kill-banner portrait) instead of Claude: free, instant, works live.
 - Track a rank-up / rank-down screen as its own event (not verified yet what those screens look like).
 - Read the kill feed to detect fights as well as deaths.
-- Browser caching of clips (revalidated, since live clips are recut under the same name).
+- Browser caching of clips (revalidated, since live clips are recut under the same name). Thumbnails are already cached.
+- Scan very long recordings without blocking live mode: a full scan of a 10-hour recording holds up live passes for about an hour.
 
 ## Feature log
 
+- 2026-12-07: Killcam.exe: a one-folder Windows build (`packaging\build.ps1`) that runs without Python; double-click to open the UI, data in `%LOCALAPPDATA%\Killcam`.
+- 2026-12-07: The app is now called Killcam (page title, header, startup message). Commands are unchanged: `python -m vod_analyzer ui`.
+
+- 2026-12-07: Recordings in a subfolder of Videos (e.g. `Videos\OBS`) are found; moving or deleting a recording no longer drops its session; a lost library is rebuilt without re-cutting clips; the page only re-downloads the library when it changed and keeps thumbnails cached across redraws; a finished scan is no longer lost when Windows briefly locks its cache file.
 - 2026-12-06: Your hero recognised from the HUD ability icons, learned from rank screens and your corrections; local model no longer stalls on empty answers.
 - 2026-12-06: Local tags limited to real hero/map names; your hero is taken from the game's rank screen.
 - 2026-12-06: Local tagging defaults to qwen2.5vl:3b and unloads from the GPU 20s after use, so it fits next to Overwatch.

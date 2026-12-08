@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Death library</title>
+<title>Killcam</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f99e1a'/%3E%3Cpath d='M32 10c-12.7 0-21 8.6-21 19.5 0 6.6 3.1 11.2 7.5 14V50a4 4 0 0 0 4 4h19a4 4 0 0 0 4-4v-6.5c4.4-2.8 7.5-7.4 7.5-14C53 18.6 44.7 10 32 10z' fill='%23fff8ec'/%3E%3Cellipse cx='23.5' cy='31' rx='5.5' ry='6.5' fill='%231a1206'/%3E%3Cellipse cx='40.5' cy='31' rx='5.5' ry='6.5' fill='%231a1206'/%3E%3Ccircle cx='25.5' cy='28.5' r='2' fill='%23fff'/%3E%3Ccircle cx='42.5' cy='28.5' r='2' fill='%23fff'/%3E%3Cellipse cx='16' cy='40' rx='3.5' ry='2.2' fill='%23ff8fa3' opacity='.8'/%3E%3Cellipse cx='48' cy='40' rx='3.5' ry='2.2' fill='%23ff8fa3' opacity='.8'/%3E%3Cpath d='M28.5 43.5q3.5 3 7 0' stroke='%231a1206' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3Cpath d='M27 54v-5M32 54v-5M37 54v-5' stroke='%23e8d9bf' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
 :root {
@@ -157,7 +157,7 @@ table.sess td.n, table.sess th.n { text-align: right; }
 <body>
 <header>
   <div class="bar">
-    <h1>Death <span>library</span></h1>
+    <h1>Kill<span>cam</span></h1>
     <div class="seg" id="view"><button data-v="clips">Clips</button><button data-v="stats">Stats</button></div>
     <span class="stats" id="stats"></span>
     <span class="spacer"></span>
@@ -633,7 +633,7 @@ for (const [sel, k] of Object.entries(FIELDS)) {
 }
 
 // ---- data + rescans ----
-let LIB_TEXT = "";
+let LIB_TEXT = "", LIB_STAMP = null;
 async function load() {
   const text = await (await fetch("/api/library")).text();
   if (text === LIB_TEXT) return;  // nothing changed: don't redraw (keeps the page still during quiet rescans)
@@ -703,7 +703,11 @@ load().then(() => { restoreHot(); openFromHash(); poll(); });
 // (the page only redraws when library.json changed), and watch for ui.html edits.
 setInterval(async () => {
   if (polling) return;
-  try { const s = await (await fetch("/api/build")).json(); checkUi(s); if (s.running) poll(); else load(); } catch {}
+  try {
+    const s = await (await fetch("/api/build")).json(); checkUi(s);
+    if (s.running) poll();
+    else if (s.lib !== LIB_STAMP) { LIB_STAMP = s.lib; load(); }  // only when library.json changed
+  } catch {}
 }, 1000);
 </script>
 </body>

@@ -1,4 +1,4 @@
-"""Local web UI for the death library: `python -m vod_analyzer ui`.
+"""Killcam, the local web UI for the death library: `python -m vod_analyzer ui`.
 
 Serves ui.html, the clips (with HTTP Range support so the player can seek),
 the library JSON, hand edits, and a "rescan" that picks up new recordings.
@@ -92,9 +92,11 @@ def make_handler(opts: library.Options, build: _Build):
                 data["ai_available"] = data["tagger"] is not None
                 self._json(data)
             elif path == "/api/build":
-                # "ui" lets the open page reload itself when ui.html is edited.
+                # "ui" lets the open page reload itself when ui.html is edited; "lib" lets it fetch
+                # the library only when library.json changed, instead of every second.
+                lib = library.manifest_path(opts.clips_root)
                 self._json({"running": build.running and not build.live_only, "log": build.log[-200:],
-                            "ui": UI_FILE.stat().st_mtime_ns})
+                            "ui": UI_FILE.stat().st_mtime_ns, "lib": lib.stat().st_mtime_ns if lib.exists() else 0})
             elif path.startswith("/clips/"):
                 self._file(path[len("/clips/"):])
             else:
@@ -144,6 +146,10 @@ def make_handler(opts: library.Options, build: _Build):
                 self.send_response(200)
             self.send_header("Content-Type", mimetypes.guess_type(f.name)[0] or "application/octet-stream")
             self.send_header("Accept-Ranges", "bytes")
+            if f.suffix.lower() == ".jpg":
+                # Thumbnails and rank screenshots are written once and never change under the same
+                # name, so redraws reuse them instead of re-downloading every card's image.
+                self.send_header("Cache-Control", "max-age=86400")
             self.send_header("Content-Length", str(end - start + 1))
             self.end_headers()
             try:
@@ -204,7 +210,7 @@ def serve(opts: library.Options, port: int = 8765, build_first: bool = True, ope
     threading.Thread(target=_backfill, args=(opts, build), daemon=True).start()
     srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(opts, build))
     url = f"http://127.0.0.1:{port}/"
-    print(f"Death library UI: {url}  (Ctrl+C to stop)")
+    print(f"Killcam: {url}  (Ctrl+C to stop)")
     if open_browser:
         webbrowser.open(url)
     try:

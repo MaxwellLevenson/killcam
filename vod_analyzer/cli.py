@@ -30,10 +30,10 @@ def _load_or_scan(video: Path, out_dir: Path, hz: float, box: tuple, rescan: boo
     st = video.stat()
     key = np.array([SCAN_VERSION, st.st_size, st.st_mtime, hz, *box])
     if cache.exists() and not rescan:
-        data = np.load(cache)
-        if data["key"].shape == key.shape and np.allclose(data["key"], key):
-            print("Using cached scan (pass --rescan to redo).")
-            return detect.Timeline(hz, data["t"], data["filled"], data["brightness"])
+        with np.load(cache) as data:
+            if data["key"].shape == key.shape and np.allclose(data["key"], key):
+                print("Using cached scan (pass --rescan to redo).")
+                return detect.Timeline(hz, data["t"], data["filled"], data["brightness"])
 
     info = probe(video)
     print(f"Scanning {video.name} ({fmt_time(info.duration)}, {info.width}x{info.height} @ {info.fps:.0f}fps)...")
@@ -253,7 +253,7 @@ def main(argv: list[str] | None = None) -> None:
     lib_common(p_lib)
     p_lib.set_defaults(func=cmd_library)
 
-    p_ui = sub.add_parser("ui", help="Open the death library in your browser (scans for new recordings first)")
+    p_ui = sub.add_parser("ui", help="Open Killcam, the death library, in your browser (scans for new recordings first)")
     lib_common(p_ui)
     p_ui.add_argument("--port", type=int, default=8765)
     p_ui.add_argument("--no-scan", action="store_true", help="Don't look for new recordings on startup")

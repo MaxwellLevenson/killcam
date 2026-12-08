@@ -14,6 +14,7 @@ or changed recordings. Hand edits made in the UI live in each death's
 from __future__ import annotations
 
 import json
+import re
 import os
 import threading
 import time
@@ -35,6 +36,24 @@ TAG_BATCH = 20  # deaths per Claude call (2 frames each)
 TAG_PER_PASS = {"local": 3, "claude": 20}  # deaths tagged per pass, so a backlog never holds up live passes long
 
 Log = Callable[[str], None]
+
+_OBS_NAME = re.compile(r"\d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}")  # OBS's default file name
+
+
+def recordings(videos_dir: Path) -> list[Path]:
+    """Recordings in the videos folder, oldest first. Any video directly in it, plus videos with
+    OBS's default "YYYY-MM-DD HH-MM-SS" name one folder down (e.g. Videos/OBS), so other apps'
+    folders there (Apple TV, Captures) aren't treated as Overwatch."""
+    found = {}
+    for p in videos_dir.iterdir():
+        if p.is_dir():
+            for q in p.iterdir():
+                if q.suffix.lower() in VIDEO_EXTS and _OBS_NAME.fullmatch(q.stem) and q.is_file():
+                    found.setdefault(q.stem, q)
+    for p in videos_dir.iterdir():
+        if p.suffix.lower() in VIDEO_EXTS and p.is_file():
+            found[p.stem] = p  # top level wins if the same name is in both
+    return sorted(found.values(), key=lambda p: p.stem)
 
 
 @dataclass
@@ -98,13 +117,18 @@ def save(clips_root: Path, data: dict) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    # Windows refuses the swap while something (the page, an antivirus) has the file open: retry.
-    for attempt in range(50):
+    _swap(tmp, p)
+
+
+def _swap(tmp: Path, dest: Path) -> None:
+    """Move tmp over dest. Windows refuses while something (the page, an antivirus scanning the
+    new file) has either open for a moment: retry for up to 10 seconds."""
+    for attempt in range(100):
         try:
-            tmp.replace(p)
+            tmp.replace(dest)
             return
         except PermissionError:
-            if attempt == 49:
+            if attempt == 99:
                 raise
             time.sleep(0.1)
 
@@ -181,7 +205,7 @@ def _save_tl(cache: Path, key: np.ndarray, tl: detect.Timeline, size: int) -> No
     tmp = cache.with_name("scan.tmp.npz")
     np.savez(tmp, key=key, t=tl.t, filled=tl.filled, brightness=tl.brightness,
              res_t=tl.res_t, res_v=tl.res_v, res_d=tl.res_d, res_s=tl.res_s, size=size)
-    tmp.replace(cache)
+    _swap(tmp, cache)  # a lost swap would throw away a scan that can take an hour
 
 
 def _scan(video: Path, out_dir: Path, hz: float, box: tuple, live: bool, log: Log) -> detect.Timeline:
@@ -201,16 +225,17 @@ def _scan(video: Path, out_dir: Path, hz: float, box: tuple, live: bool, log: Lo
     partial_key = np.array([SCAN_VERSION, -1, -1, hz, *box])
     old = detect.Timeline(hz, np.array([]), np.array([]), np.array([]))
     if cache.exists():
-        data = np.load(cache)
-        k = data["key"]
+        # Read it all and close the file: Windows won't replace scan.npz below while it is open.
+        with np.load(cache) as data:
+            k, cached = data["key"], _load_tl(data, hz)
+            stored_size = int(data["size"]) if "size" in data else -1
         same_params = k.shape == full_key.shape and k[0] == SCAN_VERSION and np.allclose(k[3:], full_key[3:])
         if same_params and np.allclose(k[1:3], full_key[1:3]):
-            return _load_tl(data, hz)
-        stored_size = int(data["size"]) if "size" in data else -1
+            return cached
         # Partial (live) scan, or a recording that kept growing since: carry on where it stopped.
         # A file that got smaller was replaced, so it is scanned from the start.
         if same_params and 0 <= stored_size <= st.st_size:
-            old = _load_tl(data, hz)
+            old = cached
             if live and stored_size == st.st_size:
                 return old  # OBS hasn't written a new fragment yet
 
@@ -334,6 +359,19 @@ def _detect(video: Path, opts: Options, live: bool, log: Log) -> _Detected:
     return _Detected(deaths, results, summaries, end, in_match)
 
 
+def _exact_clip(clip: Path, length: float) -> bool:
+    """True if `clip` exists and is `length` seconds long, as an exact cut is (a fast live cut
+    starts at an earlier keyframe, so it runs longer)."""
+    if not clip.exists():
+        return False
+    cap = cv2.VideoCapture(str(clip))
+    try:
+        fps, n = cap.get(cv2.CAP_PROP_FPS), cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        return fps > 0 and abs(n / fps - length) < 0.1
+    finally:
+        cap.release()
+
+
 def _process_video(video: Path, opts: Options, prev: dict | None, live: bool, log: Log) -> dict:
     st = video.stat()
     key = {"size": st.st_size, "mtime": st.st_mtime, "before": opts.before, "after": opts.after,
@@ -366,6 +404,9 @@ def _process_video(video: Path, opts: Options, prev: dict | None, live: bool, lo
                 and abs(same.get("clip_from", same["clip_start"]) - start) < 0.05
                 and abs(same["clip_end"] - end) < 0.05 and (live or not same.get("draft"))):
             actual_start, draft = same["clip_start"], same.get("draft", False)
+        elif not live and not same and _exact_clip(clip, end - start):
+            # Already cut on an earlier run whose library entry was lost: reuse it instead of re-encoding.
+            actual_start, draft = start, False
         else:
             actual_start = cut_clip(video, start, end, clip, fast=live)
             draft = live
@@ -566,7 +607,7 @@ _proc_lock = threading.Lock()  # one recording processed at a time (builds and t
 def build(opts: Options, log: Log = print, live_only: bool = False) -> dict:
     """Process every recording in the OBS folder, or with `live_only` just the ones
     OBS is still writing (the server does that every second while you play)."""
-    videos = sorted(p for p in opts.videos_dir.iterdir() if p.suffix.lower() in VIDEO_EXTS and p.is_file())
+    videos = recordings(opts.videos_dir)
     backend = tagger_backend() if opts.annotate else None
     use_ai = backend is not None
     if opts.annotate and not use_ai and not live_only:
@@ -614,12 +655,16 @@ def build(opts: Options, log: Log = print, live_only: bool = False) -> dict:
             games = _store(opts, game)
     if live_only:
         return {"games": games}
-    # Drop recordings that were deleted from the OBS folder.
+    # A recording that was moved or deleted keeps its session: the clips (and your edits) are still
+    # there. Only a session whose clips folder is gone too is dropped.
     with _lock:
         data = load(opts.clips_root)
         present = {v.stem for v in videos}
-        for gid in [g for g in data["games"] if g not in present]:
+        for gid in [g for g in data["games"] if g not in present and not (opts.clips_root / g).is_dir()]:
             del data["games"][gid]
+        for gid, g in data["games"].items():
+            if gid not in present and g.get("live"):
+                g["live"] = g["in_match"] = False  # can't still be recording if the file is gone
         data["ai_enabled"] = use_ai
         data["tagger"] = backend
         save(opts.clips_root, data)
@@ -631,7 +676,7 @@ def build(opts: Options, log: Log = print, live_only: bool = False) -> dict:
 def recording_now(opts: Options) -> bool:
     """True if OBS is writing a recording in the videos folder right now."""
     return any(time.time() - p.stat().st_mtime < SETTLE_SECONDS
-               for p in opts.videos_dir.iterdir() if p.suffix.lower() in VIDEO_EXTS and p.is_file())
+               for p in recordings(opts.videos_dir))
 
 
 def backfill(opts: Options, log: Log, stop: Callable[[], bool]) -> bool:
@@ -639,21 +684,19 @@ def backfill(opts: Options, log: Log, stop: Callable[[], bool]) -> bool:
     the scanner looked for them. Reads the start of one recording that still needs it, then
     refreshes its games and ranks. `stop()` returning True (e.g. OBS started recording) ends
     it early without saving. Returns True if it finished a recording."""
-    videos = sorted((p for p in opts.videos_dir.iterdir() if p.suffix.lower() in VIDEO_EXTS and p.is_file()),
-                    key=lambda p: p.stat().st_mtime, reverse=True)  # newest first
+    videos = sorted(recordings(opts.videos_dir), key=lambda p: p.stat().st_mtime, reverse=True)  # newest first
     for video in videos:
         if time.time() - video.stat().st_mtime < SETTLE_SECONDS:
             continue
         cache = Path("output") / video.stem / "scan.npz"
         if not cache.exists():
             continue
-        data = np.load(cache)
-        tl = _load_tl(data, opts.hz)
+        with np.load(cache) as data:
+            tl = _load_tl(data, opts.hz)
+            key, size = data["key"], int(data["size"]) if "size" in data else video.stat().st_size
         need = backfill_needed(tl)
         if need <= 0:
             continue
-        key, size = data["key"], int(data["size"]) if "size" in data else video.stat().st_size
-        data.close()
         log(f"Looking for match results and ranks in {video.name} (first {fmt_time(need)})")
         rt, rv, rd, rs = detect.scan_results(video, 0.0, need, hz=opts.hz, stop=stop)
         if stop():

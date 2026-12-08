@@ -1,6 +1,6 @@
 # Agent notes
 
-Overwatch death reviewer: finds deaths in OBS recordings, clips them, and serves a local
+Killcam, an Overwatch death reviewer: finds deaths in OBS recordings, clips them, and serves a local
 review UI (`python -m vod_analyzer ui`, http://127.0.0.1:8765). Python package in
 `vod_analyzer/`, single-page UI in `vod_analyzer/ui.html`.
 
@@ -22,10 +22,13 @@ review UI (`python -m vod_analyzer ui`, http://127.0.0.1:8765). Python package i
 - Edits to `ui.html` reload open pages by themselves. Edits to Python files need a
   restart of the UI server.
 - Detector test: `.\.venv\Scripts\python -m tests.test_detect` (no pytest installed).
-- Recordings live in `C:\Users\Max\Videos` (OBS, Fragmented MP4). Treat them as read-only.
+- Recordings live in `%USERPROFILE%\Videos` (and `Videos\OBS`) (OBS, Fragmented MP4). Treat them as read-only.
 - Caches: `output\<recording>\scan.npz` (health-bar scan plus VICTORY!/DEFEAT/summary-screen
   scores `res_*`), `output\<recording>\confirmed.json` (death-banner checks),
   `output\<recording>\ranks.json` (rank-screen reads), `clips\library.json` (deaths, results,
   ranks, AI tags, hand edits). Bump `SCAN_VERSION` in `cli.py` when `detect.frame_stats`
   changes, `RANKS_VERSION` in `library.py` when `rank.read_rank` changes.
+- Packaged exe: `.\packaging\build.ps1` (PyInstaller, one folder) builds `dist\Killcam\Killcam.exe`;
+  entry point `packaging\killcam.py`. New data files next to the code (like `ui.html`, `assets\`,
+  `ocr.ps1`) must be added to the `--add-data` list there. The exe keeps its data in `%LOCALAPPDATA%\Killcam`.
 - Tagging: `tagger_local.py` (Ollama, preferred) or `tagger.py` (Claude). It only runs out of a match.
