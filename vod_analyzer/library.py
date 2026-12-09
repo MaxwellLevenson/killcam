@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import os
+import shutil
 import threading
 import time
 from dataclasses import dataclass, field, replace
@@ -100,6 +101,27 @@ def _tagger_backend() -> str | None:
 
 def ai_available() -> bool:
     return tagger_backend() is not None
+
+
+# Set while AI tagging is paused from the page: a tag run in progress stops before its next death.
+_tag_stop = threading.Event()
+
+
+def set_tagging_paused(clips_root: Path, paused: bool) -> None:
+    """Pause or resume AI tagging (the page's "AI tagging" switch). Kept in library.json."""
+    with _lock:
+        data = load(clips_root)
+        if paused:
+            data["tagging_paused"] = True
+        else:
+            data.pop("tagging_paused", None)
+        save(clips_root, data)
+    if paused:
+        _tag_stop.set()
+        from . import tagger_local
+        tagger_local.unload()  # free the GPU now, not 20s after the last request
+    else:
+        _tag_stop.clear()
 
 
 def manifest_path(clips_root: Path) -> Path:
@@ -327,6 +349,8 @@ def _confirm(video: Path, out_dir: Path, candidates: list[detect.Death], tl: det
             changed = True
         if cache[k] is None:
             rejected.append(c)
+        elif out and cache[k] - out[-1].t < detect.DetectParams().min_dead:
+            continue  # same banner found again from a later piece of the same death
         else:
             out.append(detect.Death(len(out) + 1, cache[k], c.end))
     if changed:
@@ -335,6 +359,7 @@ def _confirm(video: Path, out_dir: Path, candidates: list[detect.Death], tl: det
 
 
 RESULTS_VERSION = 3  # bump to rebuild match results / ranks in every recording
+DETECT_VERSION = 2  # bump when detect.find_deaths changes, to find deaths in every recording again
 RANKS_VERSION = 1  # bump when rank.read_rank changes, to read every summary screen again
 IN_MATCH_HUD = 45.0  # live: you count as in a match if your HUD was up this recently
 
@@ -400,7 +425,7 @@ def _exact_clip(clip: Path, length: float) -> bool:
 def _process_video(video: Path, opts: Options, prev: dict | None, live: bool, log: Log) -> dict:
     st = video.stat()
     key = {"size": st.st_size, "mtime": st.st_mtime, "before": opts.before, "after": opts.after,
-           "results": RESULTS_VERSION}
+           "results": RESULTS_VERSION, "detect": DETECT_VERSION}
     if prev and prev.get("key") == key and all(
             (opts.clips_root / d["clip"]).exists() for d in prev["deaths"]):
         return prev
@@ -583,8 +608,11 @@ def _annotate(video: Path, game: dict, log: Log, backend: str) -> None:
         for i in range(0, len(todo), TAG_BATCH):
             chunk = todo[i:i + TAG_BATCH]
             times = [d["t"] for d in chunk]
+            if _tag_stop.is_set():
+                break
             if backend == "local":
-                results.append((chunk, tag_game(video, times, [_heroes_played(game, t) for t in times])))
+                results.append((chunk, tag_game(video, times, [_heroes_played(game, t) for t in times],
+                                                stop=_tag_stop.is_set)))
             else:
                 results.append((chunk, tag_game(video, times)))
     except Exception as e:  # network, auth, refusal: clips are still usable
@@ -592,6 +620,9 @@ def _annotate(video: Path, game: dict, log: Log, backend: str) -> None:
         log(f"  Tagging failed: {e}")
         return
     game.pop("ai_error", None)
+    if not any(r.deaths for _, r in results):  # paused before the first answer
+        log("  Tagging paused.")
+        return
     modes = [r.mode for _, r in results if r.mode and r.mode != "unknown"]
     if "ai_game" not in game or all("ai" in d for d in game["deaths"]):
         game["ai_game"] = {"map": results[0][1].map if results else "unknown",
@@ -633,12 +664,14 @@ def build(opts: Options, log: Log = print, live_only: bool = False) -> dict:
     """Process every recording in the OBS folder, or with `live_only` just the ones
     OBS is still writing (the server does that every second while you play)."""
     videos = recordings(opts.videos_dir)
-    backend = tagger_backend() if opts.annotate else None
-    use_ai = backend is not None
-    if opts.annotate and not use_ai and not live_only:
-        log("Tagging is off: start Ollama with a vision model (see README), or set ANTHROPIC_API_KEY.")
     with _lock:
         data = load(opts.clips_root)
+    paused = bool(data.get("tagging_paused"))
+    _tag_stop.set() if paused else _tag_stop.clear()
+    backend = tagger_backend() if opts.annotate and not paused else None
+    use_ai = backend is not None
+    if opts.annotate and not use_ai and not paused and not live_only:
+        log("Tagging is off: start Ollama with a vision model (see README), or set ANTHROPIC_API_KEY.")
     games = data["games"]
     waiting = sliced = False  # older recordings put off: you're in a match / a scan used its slice
     for video in videos:
@@ -758,3 +791,72 @@ def backfill(opts: Options, log: Log, stop: Callable[[], bool]) -> bool:
                 _store(opts, game)
         return True
     return False
+
+
+# ---- settings: delete recordings once they're clipped ----
+
+def _deletable(video: Path, game: dict | None, tagging: bool) -> tuple[bool, str]:
+    """(can delete, why not / what to know) for one recording."""
+    if not game:
+        return False, "Not processed by Killcam yet"
+    if game.get("live"):
+        return False, "OBS is still recording it"
+    st = video.stat()
+    key = game.get("key") or {}
+    if key.get("size") != st.st_size or key.get("mtime") != st.st_mtime or time.time() - st.st_mtime < 60:
+        return False, "Not fully processed yet"
+    if any(d.get("draft") for d in game["deaths"]):
+        return False, "Clips are still being finished"
+    untagged = sum(1 for d in game["deaths"] if "ai" not in d) if tagging else 0
+    return True, f"{untagged} death{'s' if untagged != 1 else ''} not AI-tagged yet: they can't be tagged once it's deleted" if untagged else ""
+
+
+def recordings_info(opts: Options) -> dict:
+    """Recordings in the videos folder for the settings page, newest first, with what deleting
+    each would free and whether it's safe (its clips are cut and final)."""
+    games = load(opts.clips_root)["games"]
+    tagging = tagger_backend() is not None and not load(opts.clips_root).get("tagging_paused")
+    out = []
+    for v in reversed(recordings(opts.videos_dir)):
+        try:
+            size = v.stat().st_size
+            ok, note = _deletable(v, games.get(v.stem), tagging)
+        except OSError:
+            continue
+        g = games.get(v.stem)
+        out.append({"id": v.stem, "path": str(v), "size": size, "deaths": len(g["deaths"]) if g else None,
+                    "deletable": ok, "note": note})
+    clips = sum(f.stat().st_size for f in opts.clips_root.rglob("*") if f.is_file()) if opts.clips_root.exists() else 0
+    return {"recordings": out, "clips_size": clips, "clips_dir": str(opts.clips_root.resolve())}
+
+
+def delete_recordings(opts: Options, ids: list[str]) -> dict:
+    """Delete these recordings (permanently, to free the space), keeping their clips, edits and
+    tags. Each is checked again first; ones that aren't safe to delete are skipped."""
+    deleted, freed, skipped = [], 0, []
+    if not _proc_lock.acquire(timeout=60):  # never while a recording is being processed
+        return {"deleted": [], "freed": 0, "skipped": [{"id": i, "why": "Killcam is busy, try again"} for i in ids]}
+    try:
+        games = load(opts.clips_root)["games"]
+        videos = {v.stem: v for v in recordings(opts.videos_dir)}
+        for i in ids:
+            v = videos.get(i)
+            if not v:
+                skipped.append({"id": i, "why": "Not found"})
+                continue
+            ok, why = _deletable(v, games.get(i), False)
+            if not ok:
+                skipped.append({"id": i, "why": why})
+                continue
+            size = v.stat().st_size
+            try:
+                v.unlink()
+            except OSError as e:
+                skipped.append({"id": i, "why": str(e)})
+                continue
+            shutil.rmtree(Path("output") / i, ignore_errors=True)  # its scan caches are no use without it
+            deleted.append(i)
+            freed += size
+    finally:
+        _proc_lock.release()
+    return {"deleted": deleted, "freed": freed, "skipped": skipped}

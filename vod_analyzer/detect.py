@@ -51,6 +51,8 @@ class DetectParams:
     min_dead: float = 5.0    # seconds the bar must stay empty (respawns take ~10s)
     merge_gap: float = 3.0   # empty stretches closer than this are one death
     dark_val: float = 40.0   # frames darker than this are fades/end screens
+    max_dark_bridge: float = 12.0  # dark frames between empty stretches (Tab scoreboard while
+                                   # dead) don't count toward merge_gap, up to this many seconds
 
 
 @dataclass
@@ -267,18 +269,32 @@ def scan(path: Path, hz: float = 2.0, box: tuple[float, float, float, float] = H
 
 
 def find_deaths(tl: Timeline, p: DetectParams | None = None) -> tuple[list[Death], np.ndarray]:
-    """Return (deaths, empty_mask)."""
+    """Return (deaths, empty_mask).
+
+    Dark frames say nothing about the health bar, so they neither count as empty nor split a
+    run: holding Tab while dead darkens the screen for seconds, and a quick respawn would
+    otherwise break into pieces too short to count. Only the lit frames between two empty
+    stretches count toward `merge_gap` (and at most `max_dark_bridge` seconds of dark).
+    """
     p = p or DetectParams()
-    empty = (tl.filled < p.threshold) & (tl.brightness > p.dark_val)
+    dark = tl.brightness <= p.dark_val
+    empty = (tl.filled < p.threshold) & ~dark
     step = 1.0 / tl.hz
+    dark_before = np.concatenate([[0], np.cumsum(dark)])  # dark samples before index i
 
     runs: list[list[float]] = []
+    last = -1
     for i in np.flatnonzero(empty):
         t = float(tl.t[i])
-        if runs and t - runs[-1][1] <= p.merge_gap:
-            runs[-1][1] = t
-        else:
-            runs.append([t, t])
+        if runs:
+            n_dark = int(dark_before[i] - dark_before[last + 1])
+            lit_gap = t - runs[-1][1] - n_dark * step
+            if lit_gap <= p.merge_gap and n_dark * step <= p.max_dark_bridge:
+                runs[-1][1] = t
+                last = i
+                continue
+        runs.append([t, t])
+        last = i
     runs = [r for r in runs if r[1] - r[0] + step >= p.min_dead]
     return [Death(i + 1, s, e) for i, (s, e) in enumerate(runs)], empty
 

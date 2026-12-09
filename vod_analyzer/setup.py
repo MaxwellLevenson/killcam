@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import obs
+from . import obs, proc
 
 GAME_WINDOW = "Overwatch:TankWindowClass:Overwatch.exe"  # OBS Game Capture target for Overwatch
 CAPTURE_KINDS = {"game_capture", "monitor_capture", "window_capture"}
@@ -128,7 +128,7 @@ def first_run_obs() -> bool:
     note("OBS hasn't been set up yet: it needs to be opened once.")
     input("   Press Enter to open OBS. Click through or cancel its setup wizard, then close OBS... ")
     exe = obs.exe_path()
-    subprocess.Popen([str(exe)], cwd=exe.parent)
+    proc.launch([str(exe)], cwd=exe.parent)
     time.sleep(5)
     while obs.running():
         time.sleep(1)

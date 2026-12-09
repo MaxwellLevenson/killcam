@@ -25,6 +25,7 @@ import os
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Callable
 
 from .coach import _jpeg_b64
 from .tagger import OFFSETS, DeathTag, GameTags
@@ -111,11 +112,23 @@ def tag_death(video: Path, t: float, heroes_played: list[str] | None = None) -> 
                                   "killed_by": _snap(tag.killed_by, HEROES), "map": _snap(tag.map, MAPS)})
 
 
-def tag_game(video: Path, death_times: list[float], heroes: list[list[str]] | None = None) -> GameTags:
+def unload() -> None:
+    """Free the GPU now instead of after KEEP_ALIVE (tagging was just paused)."""
+    try:
+        _post("/api/generate", {"model": MODEL, "keep_alive": 0}, timeout=10)
+    except (OSError, ValueError, urllib.error.URLError):
+        pass
+
+
+def tag_game(video: Path, death_times: list[float], heroes: list[list[str]] | None = None,
+             stop: Callable[[], bool] | None = None) -> GameTags:
     """Same shape as tagger.tag_game: one DeathTag per death, numbered from 1.
-    `heroes`: per death, the heroes played that game (from the rank screen), if known."""
+    `heroes`: per death, the heroes played that game (from the rank screen), if known.
+    `stop()` returning True ends it before the next death (fewer tags come back)."""
     tags = []
     for n, t in enumerate(death_times, start=1):
+        if stop and stop():
+            break
         tag = tag_death(video, t, heroes[n - 1] if heroes else None)
         tags.append(tag.model_copy(update={"death": n}))
     maps = [x.map for x in tags if x.map and x.map != "unknown"]

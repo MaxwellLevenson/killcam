@@ -19,6 +19,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from . import proc
+
 OBS_DIR = Path(os.environ.get("APPDATA", "")) / "obs-studio"
 LIVE_FORMATS = {"fragmented_mp4", "fragmented_mov", "mkv"}  # can be read while OBS writes them
 FORMAT_NAMES = {"fragmented_mp4": "Fragmented MP4", "fragmented_mov": "Fragmented MOV", "mkv": "MKV",
@@ -82,8 +84,8 @@ def launch(record: bool = True) -> None:
     args = [str(exe), "--minimize-to-tray", "--disable-shutdown-check"]  # no "safe mode?" prompt after a crash
     if record:
         args.append("--startrecording")
-    subprocess.Popen(args, cwd=exe.parent, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
-                     close_fds=True)
+    proc.launch(args, cwd=exe.parent, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                close_fds=True)
 
 
 def control_config() -> dict | None:
@@ -236,11 +238,58 @@ def stop_recording() -> str:
     return "Recording stopped."
 
 
+def _reg_value(path: str, name: str) -> str | None:
+    """A string from HKLM (32- or 64-bit view) or HKCR, or None."""
+    import winreg
+
+    for root, views in ((winreg.HKEY_LOCAL_MACHINE, (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY)),
+                        (winreg.HKEY_CURRENT_USER, (0,)), (winreg.HKEY_CLASSES_ROOT, (0,))):
+        for view in views:
+            try:
+                with winreg.OpenKey(root, path, 0, winreg.KEY_READ | view) as k:
+                    v = winreg.QueryValueEx(k, name)[0]
+                    if isinstance(v, str) and v:
+                        return v
+            except OSError:
+                pass
+    return None
+
+
+def _exe_in(value: str | None) -> Path | None:
+    """The first ...exe path in a registry value like '"C:\\x\\a.exe" --uri="%1"' or 'C:\\x\\a.exe,0'."""
+    m = re.search(r'"?([A-Za-z]:\\[^"]*?\.exe)', value or "", re.I)
+    return Path(m.group(1)) if m and Path(m.group(1)).is_file() else None
+
+
+def _install_dir(product: str) -> Path | None:
+    """InstallLocation of a Blizzard product from its uninstall entry (works on any drive)."""
+    loc = _reg_value(rf"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{product}", "InstallLocation")
+    return Path(loc) if loc and Path(loc).is_dir() else None
+
+
 def battlenet_exe() -> Path | None:
+    """Battle.net.exe wherever it is installed: uninstall entry, battlenet:// handler, then default folders."""
+    if (d := _install_dir("Battle.net")) and (exe := d / "Battle.net.exe").is_file():
+        return exe
+    for path, name in ((r"SOFTWARE\Blizzard Entertainment\Battle.net\Capabilities", "ApplicationIcon"),
+                       (r"battlenet\shell\open\command", ""),
+                       (r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Battle.net", "DisplayIcon")):
+        if (exe := _exe_in(_reg_value(path, name))) and exe.name.lower().startswith("battle.net"):
+            return exe.with_name("Battle.net.exe") if exe.with_name("Battle.net.exe").is_file() else exe
     for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
         if base and (exe := Path(base) / "Battle.net" / "Battle.net.exe").is_file():
             return exe
     return None
+
+
+def overwatch_exe() -> Path | None:
+    """Overwatch.exe wherever it is installed (uninstall entry first, then the default folder)."""
+    if (d := _install_dir("Overwatch")) and (exe := d / "_retail_" / "Overwatch.exe").is_file():
+        return exe
+    if exe := _exe_in(_reg_value(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Overwatch", "DisplayIcon")):
+        return exe
+    exe = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Overwatch" / "_retail_" / "Overwatch.exe"
+    return exe if exe.is_file() else None
 
 
 def launch_game() -> str:
@@ -248,7 +297,7 @@ def launch_game() -> str:
     exe = battlenet_exe()
     if not exe:
         raise ObsError("Battle.net isn't installed, so Overwatch can't be launched from here.")
-    subprocess.Popen([str(exe), "--exec=launch Pro"], cwd=exe.parent,
+    proc.launch([str(exe), "--exec=launch Pro"], cwd=exe.parent,
                      creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP, close_fds=True)
     return "Launching Overwatch…"
 

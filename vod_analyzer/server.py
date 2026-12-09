@@ -8,6 +8,7 @@ Binds to 127.0.0.1 only.
 from __future__ import annotations
 
 import json
+import os
 import mimetypes
 import re
 import threading
@@ -18,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from . import library, obs
+from . import __version__, library, obs, update
 
 UI_FILE = Path(__file__).parent / "ui.html"
 
@@ -164,15 +165,17 @@ def make_handler(opts: library.Options, build: _Build, env: "_Env"):
             elif path == "/api/library":
                 data = library.load(opts.clips_root)
                 data["tagger"] = library.tagger_backend()
-                data["ai_available"] = data["tagger"] is not None
+                data["ai_available"] = data["tagger"] is not None and not data.get("tagging_paused")
                 self._json(data)
+            elif path == "/api/recordings":  # settings: recordings and whether each can be deleted
+                self._json(library.recordings_info(opts))
             elif path == "/api/build":
                 # "ui" lets the open page reload itself when ui.html is edited; "lib" lets it fetch
                 # the library only when library.json changed, instead of every second.
                 lib = library.manifest_path(opts.clips_root)
                 self._json({"running": build.running and not build.live_only, "log": build.log[-200:],
                             "ui": UI_FILE.stat().st_mtime_ns, "lib": lib.stat().st_mtime_ns if lib.exists() else 0,
-                            "env": env.data})
+                            "env": env.data, "version": __version__, "update": update.available()})
             elif path.startswith("/clips/"):
                 self._file(path[len("/clips/"):])
             else:
@@ -207,6 +210,45 @@ def make_handler(opts: library.Options, build: _Build, env: "_Env"):
                 except Exception as e:
                     self._json({"ok": False, "message": f"{type(e).__name__}: {e}"})
                 env.refresh()
+                return
+            if path == "/api/recordings/delete":  # settings: delete recordings, keep their clips
+                length = int(self.headers.get("Content-Length") or 0)
+                try:
+                    ids = [str(i) for i in json.loads(self.rfile.read(length) or b"{}").get("ids", [])]
+                except (json.JSONDecodeError, UnicodeDecodeError, AttributeError, TypeError):
+                    self.send_error(400)
+                    return
+                res = library.delete_recordings(opts, ids)
+                if res["deleted"]:
+                    env.log(f"Deleted {len(res['deleted'])} recording{'s' if len(res['deleted']) != 1 else ''}, "
+                            f"freed {res['freed'] / 1e9:.1f} GB. Their clips are kept.")
+                self._json(res)
+                return
+            if path == "/api/update":  # "Update now": download the new installer, run it, exit
+                games = library.load(opts.clips_root)["games"].values()
+                if any(g.get("live") and g.get("in_match") for g in games):
+                    self._json({"ok": False, "message": "You're in a match: update after it."})
+                elif env.auto_stop:
+                    self._json({"ok": False, "message": "Killcam is waiting to stop your OBS recording when Overwatch "
+                                                         "closes. Update once you've quit Overwatch."})
+                else:
+                    try:
+                        msg = update.install(lambda: os._exit(0))
+                        env.log(msg)
+                        self._json({"ok": True, "message": msg})
+                    except RuntimeError as e:
+                        self._json({"ok": False, "message": str(e)})
+                return
+            if path == "/api/tagging":  # the page's AI tagging switch: {"paused": true|false}
+                length = int(self.headers.get("Content-Length") or 0)
+                try:
+                    paused = bool(json.loads(self.rfile.read(length) or b"{}").get("paused"))
+                except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+                    self.send_error(400)
+                    return
+                library.set_tagging_paused(opts.clips_root, paused)
+                env.log("AI tagging paused." if paused else "AI tagging resumed.")
+                self._json({"ok": True, "paused": paused})
                 return
             m = re.fullmatch(r"/api/death/(.+)/(\d+)", path)
             if not m:

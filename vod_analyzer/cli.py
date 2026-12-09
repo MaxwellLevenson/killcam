@@ -234,8 +234,8 @@ def cmd_shortcut(args) -> None:
     else:  # from source: this venv's Python, run from the repo so clips\ and output\ stay put
         target, arguments, workdir = sys.executable, "-m vod_analyzer play", str(Path.cwd())
     bnet = obs.battlenet_exe()
-    game = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Overwatch" / "_retail_" / "Overwatch.exe"
-    icon = str(game) if game.is_file() else (str(bnet) if bnet else target)
+    game = obs.overwatch_exe()
+    icon = str(game) if game else (str(bnet) if bnet else target)
     q = lambda v: "'" + str(v).replace("'", "''") + "'"
     ps = (f"$d=[Environment]::GetFolderPath('Desktop'); $s=(New-Object -ComObject WScript.Shell).CreateShortcut("
           f"(Join-Path $d {q(args.name + '.lnk')})); $s.TargetPath={q(target)}; $s.Arguments={q(arguments)}; "
