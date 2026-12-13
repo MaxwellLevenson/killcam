@@ -270,8 +270,9 @@ def run(videos_dir: Path) -> None:
              "first if you want to: the desktop shortcut points to where it is now.")
 
     step(1, "Overwatch")
-    bnet = obs.battlenet_exe()
-    ok("Battle.net found.") if bnet else note("Battle.net isn't installed: the Play shortcut needs it to launch Overwatch.")
+    launcher = obs.game_launcher()
+    ok(f"Overwatch found ({launcher}).") if launcher else note(
+        "Couldn't find Overwatch in Battle.net or Steam: the Play shortcut needs one of them to launch it.")
 
     step(2, "OBS Studio")
     if obs.exe_path():

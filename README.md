@@ -25,7 +25,7 @@ It only reads video files you recorded (OBS, ShadowPlay, etc.). It never touches
    - puts a **Play Overwatch (Killcam)** shortcut on the desktop.
 
    OBS has to be closed while its settings change; the setup offers to close it. OBS's own files are backed up first, as `<file>.killcam-backup`.
-3. From then on, double-click **Play Overwatch (Killcam)** instead of Battle.net's Play button: OBS starts recording, Killcam starts, and Overwatch launches. Quitting Overwatch stops the recording.
+3. From then on, double-click **Play Overwatch (Killcam)** instead of Battle.net's or Steam's Play button: OBS starts recording, Killcam starts, and Overwatch launches. Quitting Overwatch stops the recording.
 
 To look at your deaths, open http://127.0.0.1:8765 or start **Killcam** from the Start menu (it starts Killcam and opens the browser, or just opens the browser if Killcam is already running). Killcam reads recordings from `Videos` and from OBS-named recordings one folder down (e.g. `Videos\OBS`). Close its console window to quit.
 
@@ -65,8 +65,14 @@ $env:ANTHROPIC_API_KEY = "sk-ant-..."   # from https://platform.claude.com
 ### Killcam UI: the death library (every game, grouped)
 
 ```powershell
-.\.venv\Scripts\python -m vod_analyzer ui
+.\run.cmd          # or: .\.venv\Scripts\python -m vod_analyzer ui, from the repo folder
 ```
+
+`run.cmd` starts it from the repo folder with the project's venv, wherever you run it from (`run.cmd play`, `run.cmd library` and so on run the other commands). If Killcam won't start, the console says why:
+
+- **Already running:** another Killcam is serving `http://127.0.0.1:8765` (often the installed Killcam.exe, or an old terminal). It says which one (installed app or source, version, folder, process id) and how to close it. Or run this one on another port with `--port 8766`.
+- **Port taken by another program:** close that program or use `--port`.
+- **Missing Python package:** you're using a Python other than the project's venv; it prints the command to use instead.
 
 Opens `http://127.0.0.1:8765` and, in the background, processes every recording in your `Videos` folder (`%USERPROFILE%\Videos`, OBS's default) that it hasn't seen yet. It also looks one folder down (e.g. `Videos\OBS`) for files with OBS's default name (`2026-12-06 18-52-43.mp4`), so other apps' folders there are left alone. Moving or deleting a recording keeps its session, clips and edits; delete its folder in `clips\` to remove it from the library:
 
@@ -90,7 +96,7 @@ Opens `http://127.0.0.1:8765` and, in the background, processes every recording 
 
 Stopping, or starting while OBS is already open, uses OBS's built-in WebSocket server. Click **Turn on OBS control** once (in the yellow line under the filters) while OBS is closed: Killcam switches the server on in OBS's settings and uses the password OBS already has, so there's nothing to type. OBS then accepts remote control on port 4455 with that password. To turn it off again, untick Tools → WebSocket Server Settings → Enable WebSocket server in OBS. Your previous OBS setting is kept in `%APPDATA%\obs-studio\plugin_config\obs-websocket\config.json.killcam-backup`.
 
-**Play shortcut:** `python -m vod_analyzer shortcut` (or `Killcam.exe shortcut`) puts a **Play Overwatch (Killcam)** shortcut with Overwatch's icon on your desktop. It runs `play`, which starts the OBS recording, starts Killcam if it isn't running (in a console window), opens Killcam in the browser (`--no-browser` to skip that), and launches Overwatch through Battle.net. OBS starts minimized to the tray, so check Killcam's header for "● OBS recording". When Overwatch closes, the recording stops. Use it instead of the Battle.net Play button.
+**Play shortcut:** `python -m vod_analyzer shortcut` (or `Killcam.exe shortcut`) puts a **Play Overwatch (Killcam)** shortcut with Overwatch's icon on your desktop. It runs `play`, which starts the OBS recording, starts Killcam if it isn't running (in a console window), opens Killcam in the browser (`--no-browser` to skip that), and launches Overwatch through Battle.net, or through Steam if that's where you installed it (any Steam library). OBS starts minimized to the tray, so check Killcam's header for "● OBS recording". When Overwatch closes, the recording stops. Use it instead of the Battle.net or Steam Play button.
 
 **Settings** (⚙ at the top) has:
 - **Recordings:** every recording in your videos folder with its size, and a checkbox to delete it. OBS recordings are big (several GB an hour) and your clips are small, so once a recording is processed you can delete it and keep its clips, edits and tags. Only recordings Killcam has finished with can be selected: not one OBS is still writing, not one whose live clips are still being finished, and not other videos it never processed. A note warns if some of its deaths aren't AI-tagged yet, since they can't be tagged without the recording. **Select older than N days** and **Select all that can be deleted** help clear space; deleting is permanent (not the Recycle Bin) and frees the space right away. Its scan caches in `output\` go too.
@@ -115,7 +121,7 @@ Click a clip to play it. Move the mouse over the video to show ‹ › arrows at
 
 The speed, kill cam and loop settings are remembered. Mistake tags show on the clip cards, can be filtered on ("Not tagged yet" finds deaths left to review), and feed the stats.
 
-**Stats** (toggle at the top): your win–loss record, deaths per game (also split into wins and losses), the median time between deaths within a game, how many deaths you've tagged, bar lists of your mistakes, who kills you, the hero you were playing and the map, and a table of sessions with each game's deaths. The filters apply to the stats too, e.g. pick a hero to see only those deaths. New recordings are picked up automatically every 30 seconds (`--rescan-every 0` turns this off), and "Scan for new recordings" starts a scan right away. A recording OBS is still writing is processed live if OBS records to **Fragmented MP4** or MKV (Settings → Output → Recording Format): while it records, the UI checks it every second and only reads what OBS has added, so a death shows up a few seconds after it happens, in a session marked **Live**. Live clips are cut fast (they may start a second or so early) and recut exactly once you stop recording. For the shortest delay, set OBS's recording **Keyframe Interval** to 1s (Settings → Output → Advanced → Recording): OBS writes the file in keyframe-sized chunks, so the default (about 4s) adds that much delay. A plain MP4 can't be read until recording stops, so it is skipped until then.
+**Stats** (toggle at the top): your win–loss record, deaths per game (also split into wins and losses), the median time between deaths within a game, how many deaths you've tagged, bar lists of your mistakes, who kills you, the hero you were playing and the map, and a table of sessions with each game's deaths. The filters apply to the stats too, e.g. pick a hero to see only those deaths. New recordings are picked up automatically every 30 seconds (`--rescan-every 0` turns this off), and "Scan for new recordings" starts a scan right away. A recording OBS is still writing is processed live if OBS records to **Fragmented MP4** or MKV (Settings → Output → Recording Format): while it records, the UI checks it every second and only reads what OBS has added, so a death shows up a few seconds after it happens, in a session marked **Live**. Live clips appear right away as a quick copy (it may start a second or so early); once the kill cam after the death is recorded, the clip is re-encoded at 720p (about 10 seconds, at low priority so the game comes first), which plays smoothly while you're still in the match. Every clip is recut exactly, at full quality, once you stop recording. For the shortest delay, set OBS's recording **Keyframe Interval** to 1s (Settings → Output → Advanced → Recording): OBS writes the file in keyframe-sized chunks, so the default (about 4s) adds that much delay. A plain MP4 can't be read until recording stops, so it is skipped until then.
 
 **Never while you're in a match:** with Overwatch running, older recordings are only scanned in the menus. Killcam knows you're in a match from the recording OBS is writing (your HUD seen in the last 45 seconds, no VICTORY!/DEFEAT since). If Overwatch is running but isn't being recorded, it can't tell the menus from a match, so it waits until you quit. A long recording is scanned in 20-second slices, saved after each one, so a match starting mid-scan stops it within a few seconds (plus up to one slice) and it carries on from there later. The recording you're playing in is always processed live, so new deaths still show up during a match.
 
@@ -188,6 +194,12 @@ Killcam is under the [PolyForm Strict License 1.0.0](LICENSE.md): free for any n
 
 ## Feature log
 
+- 2026-12-13: Overwatch installed through Steam is found, and the Play shortcut launches it through Steam.
+- 2026-12-13: Fixed clips cut while a recording is still going playing black video with sound.
+- 2026-12-12: Updated the Killcam browser tab icon with a skull and a play button.
+- 2026-12-12: Clips cut during a match are re-encoded at 720p once complete, so they play without the video freezing while the audio runs on.
+- 2026-12-12: Fixed the player showing black instead of the clip (broken since Settings was added).
+- 2026-12-12: Starting Killcam says why it can't start (another Killcam already running, port taken, wrong Python) instead of seeming to start while an old copy keeps answering. New `run.cmd` launcher for running from source.
 - 2026-12-08: **Settings** (⚙): delete old recordings and keep their clips, AI tagging switch, version.
 - 2026-12-08: Windows installer (KillcamSetup.exe) with Start menu entries, uninstall, and one-click **Update now** in the page.
 - 2026-12-08: OBS and Battle.net started from Killcam.exe no longer load DLLs from Killcam's folder (which locked it, so it couldn't be updated).

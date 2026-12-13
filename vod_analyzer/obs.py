@@ -282,24 +282,88 @@ def battlenet_exe() -> Path | None:
     return None
 
 
+STEAM_APP = "2357570"  # Overwatch's Steam app id
+
+
+def steam_exe() -> Path | None:
+    """steam.exe, from the path Steam keeps in the registry."""
+    for path, name in ((r"Software\Valve\Steam", "SteamExe"), (r"Software\Valve\Steam", "SteamPath"),
+                       (r"SOFTWARE\Valve\Steam", "InstallPath")):
+        v = _reg_value(path, name)
+        if not v:
+            continue
+        p = Path(v)
+        exe = p if p.suffix.lower() == ".exe" else p / "steam.exe"
+        if exe.is_file():
+            return exe
+    return None
+
+
+def _steam_overwatch_dir() -> Path | None:
+    """Overwatch's folder if it's installed through Steam, in any Steam library."""
+    if (d := _install_dir(f"Steam App {STEAM_APP}")):
+        return d
+    steam = steam_exe()
+    if not steam:
+        return None
+    libs = [steam.parent]
+    vdf = steam.parent / "steamapps" / "libraryfolders.vdf"
+    if vdf.is_file():
+        text = vdf.read_text(encoding="utf-8", errors="replace")
+        libs += [Path(m.replace("\\\\", "\\")) for m in re.findall(r'"path"\s+"([^"]+)"', text)]
+    for lib in libs:
+        acf = lib / "steamapps" / f"appmanifest_{STEAM_APP}.acf"
+        if acf.is_file():
+            m = re.search(r'"installdir"\s+"([^"]+)"', acf.read_text(encoding="utf-8", errors="replace"))
+            d = lib / "steamapps" / "common" / (m.group(1) if m else "Overwatch")
+            if d.is_dir():
+                return d
+    return None
+
+
 def overwatch_exe() -> Path | None:
-    """Overwatch.exe wherever it is installed (uninstall entry first, then the default folder)."""
+    """Overwatch.exe wherever it is installed: Battle.net (uninstall entry, then the default
+    folder), then Steam."""
     if (d := _install_dir("Overwatch")) and (exe := d / "_retail_" / "Overwatch.exe").is_file():
         return exe
     if exe := _exe_in(_reg_value(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Overwatch", "DisplayIcon")):
         return exe
     exe = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Overwatch" / "_retail_" / "Overwatch.exe"
-    return exe if exe.is_file() else None
+    if exe.is_file():
+        return exe
+    if d := _steam_overwatch_dir():
+        for exe in (d / "_retail_" / "Overwatch.exe", d / "Overwatch.exe"):
+            if exe.is_file():
+                return exe
+        return next(d.rglob("Overwatch.exe"), None)
+    return None
+
+
+def game_launcher() -> str | None:
+    """Where Overwatch is launched from: "Battle.net", "Steam", or None if neither has it.
+    Steam when Overwatch is installed there and not through Battle.net."""
+    steam = _steam_overwatch_dir() is not None and steam_exe() is not None
+    if steam and not _install_dir("Overwatch"):
+        return "Steam"
+    if battlenet_exe():
+        return "Battle.net"
+    return "Steam" if steam else None
 
 
 def launch_game() -> str:
-    """Launch Overwatch through Battle.net ("Pro" is Overwatch's Battle.net product code)."""
-    exe = battlenet_exe()
-    if not exe:
-        raise ObsError("Battle.net isn't installed, so Overwatch can't be launched from here.")
-    proc.launch([str(exe), "--exec=launch Pro"], cwd=exe.parent,
-                     creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP, close_fds=True)
-    return "Launching Overwatch…"
+    """Launch Overwatch through Battle.net ("Pro" is Overwatch's Battle.net product code) or Steam."""
+    flags = dict(creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP, close_fds=True)
+    launcher = game_launcher()
+    if launcher == "Battle.net":
+        exe = battlenet_exe()
+        proc.launch([str(exe), "--exec=launch Pro"], cwd=exe.parent, **flags)
+    elif launcher == "Steam":
+        exe = steam_exe()
+        proc.launch([str(exe), "-applaunch", STEAM_APP], cwd=exe.parent, **flags)
+    else:
+        raise ObsError("Couldn't find Overwatch in Battle.net or Steam, so it can't be launched from here. "
+                       "Start it yourself; Killcam still records and reviews it.")
+    return f"Launching Overwatch through {launcher}…"
 
 
 _log_cache: tuple[tuple, tuple[bool, str | None]] = ((), (False, None))

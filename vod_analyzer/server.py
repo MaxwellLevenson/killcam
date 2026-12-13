@@ -11,8 +11,11 @@ import json
 import os
 import mimetypes
 import re
+import socket
+import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from typing import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +25,49 @@ from urllib.parse import unquote, urlparse
 from . import __version__, library, obs, update
 
 UI_FILE = Path(__file__).parent / "ui.html"
+REPO_DIR = Path(__file__).resolve().parent.parent  # when run from source
+
+
+def whoami() -> dict:
+    """Which Killcam this is: the installed app or a copy run from source, and where."""
+    frozen = getattr(sys, "frozen", False)
+    return {"version": __version__, "pid": os.getpid(), "app": "installed" if frozen else "source",
+            "path": sys.executable if frozen else str(REPO_DIR), "cwd": os.getcwd()}
+
+
+def running_instance(port: int) -> str | None:
+    """Describe the Killcam already answering on this port, or None if nothing answers."""
+    base = f"http://127.0.0.1:{port}/api/"
+    for endpoint in ("whoami", "build"):  # older builds only have /api/build
+        try:
+            with urllib.request.urlopen(base + endpoint, timeout=2) as r:
+                info = json.loads(r.read())
+            break
+        except (OSError, ValueError):
+            continue
+    else:
+        return None
+    version = info.get("version", "?")
+    if info.get("app") == "installed":
+        return (f"the installed Killcam {version} ({info.get('path')}, process {info.get('pid')}). "
+                "Close its console window, or end Killcam.exe in Task Manager")
+    if info.get("app") == "source":
+        return (f"Killcam {version} run from source in {info.get('cwd')} (process {info.get('pid')}). "
+                "Press Ctrl+C in the terminal running it")
+    return (f"Killcam {version}, probably the installed app. "
+            "Close its console window, or end Killcam.exe or python.exe in Task Manager")
+
+
+class _Server(ThreadingHTTPServer):
+    # HTTPServer sets SO_REUSEADDR, and on Windows that lets a second server bind a port that is
+    # in use without an error, while the first one keeps answering. Claim the port exclusively.
+    allow_reuse_address = os.name != "nt"
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
 
 
 class _Build:
@@ -169,6 +215,8 @@ def make_handler(opts: library.Options, build: _Build, env: "_Env"):
                 self._json(data)
             elif path == "/api/recordings":  # settings: recordings and whether each can be deleted
                 self._json(library.recordings_info(opts))
+            elif path == "/api/whoami":  # lets a second Killcam say what holds the port
+                self._json(whoami())
             elif path == "/api/build":
                 # "ui" lets the open page reload itself when ui.html is edited; "lib" lets it fetch
                 # the library only when library.json changed, instead of every second.
@@ -350,6 +398,11 @@ def _backfill(opts: library.Options, build: _Build, stop: Callable[[], bool]) ->
 
 def serve(opts: library.Options, port: int = 8765, build_first: bool = True, open_browser: bool = True,
           rescan_every: float = 30.0, start_play: bool = False) -> None:
+    url = f"http://127.0.0.1:{port}/"
+    other = running_instance(port)
+    if other:
+        sys.exit(f"Killcam didn't start: {url} is already served by {other}, then start this one again.\n"
+                 f"(Or run this one on another port: --port {port + 1})")
     build = _Build(opts)
 
     def note(msg: str) -> None:  # OBS/game messages: on the page and in the console
@@ -376,14 +429,17 @@ def serve(opts: library.Options, port: int = 8765, build_first: bool = True, ope
         return not live or any(g.get("in_match") for g in live)
 
     opts.in_game = in_game
+    try:  # bind before starting any work, so a taken port fails cleanly
+        srv = _Server(("127.0.0.1", port), make_handler(opts, build, env))
+    except OSError as e:
+        sys.exit(f"Killcam didn't start: port {port} is in use by another program ({e.strerror or e}).\n"
+                 f"Close that program, or run Killcam on another port: --port {port + 1}")
     if build_first:
         build.start()  # runs in the background; the page shows progress
     if rescan_every > 0:
         threading.Thread(target=_auto_rescan, args=(build, rescan_every), daemon=True).start()
     threading.Thread(target=_backfill, args=(opts, build, in_game), daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(opts, build, env))
-    url = f"http://127.0.0.1:{port}/"
-    print(f"Killcam: {url}  (Ctrl+C to stop)")
+    print(f"Killcam {__version__}: {url}  (Ctrl+C to stop)")
     if start_play:
         try:
             for msg in play(env):

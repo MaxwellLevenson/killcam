@@ -443,12 +443,13 @@ def _process_video(video: Path, opts: Options, prev: dict | None, live: bool, lo
         start = max(0.0, d.t - opts.before)
         # Live, the kill cam after the death may not be recorded yet: cut what there is,
         # and the clip grows on later passes.
-        end = d.t + opts.after
+        end = full_end = d.t + opts.after
         if live:
             end = min(end, max(d.t, det.end - 0.5))
         # Recut only if this clip is new or its span changed (a growing recording keeps its old clips).
-        # Live clips are stream-copied (fast, may start a little early) and marked draft;
-        # they're recut exactly once the recording is finished.
+        # Live clips are marked draft and recut exactly once the recording is finished. While one is
+        # still growing it is stream-copied (instant, may start a little early); once its kill cam is
+        # all recorded it is re-encoded once at 720p, which the browser plays smoothly mid-match.
         same = old.get(round(d.t, 1))
         if (clip.exists() and same and same["clip"] == f"{video.stem}/{clip.name}"
                 and abs(same.get("clip_from", same["clip_start"]) - start) < 0.05
@@ -458,7 +459,8 @@ def _process_video(video: Path, opts: Options, prev: dict | None, live: bool, lo
             # Already cut on an earlier run whose library entry was lost: reuse it instead of re-encoding.
             actual_start, draft = start, False
         else:
-            actual_start = cut_clip(video, start, end, clip, fast=live)
+            complete = end >= full_end - 0.05
+            actual_start = cut_clip(video, start, end, clip, fast=live and not complete, preview=live and complete)
             draft = live
             if not same or same.get("clip") != f"{video.stem}/{clip.name}":
                 log(f"  #{d.index} {fmt_time(d.t)} -> {clip.name}" + (" (live)" if live else ""))

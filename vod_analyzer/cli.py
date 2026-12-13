@@ -212,6 +212,11 @@ def cmd_play(args) -> None:
         with urllib.request.urlopen(urllib.request.Request(url + "api/play", method="POST", data=b""), timeout=15) as r:
             res = json.loads(r.read())
         print(res["message"])
+        from .server import running_instance
+
+        other = running_instance(args.port)
+        if other:
+            print(f"(Handled by the Killcam already running: {other.split('. ')[0]}.)")
         if not args.no_browser:
             webbrowser.open(url)
         return

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Killcam</title>
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23f99e1a'/%3E%3Cpath d='M32 10c-12.7 0-21 8.6-21 19.5 0 6.6 3.1 11.2 7.5 14V50a4 4 0 0 0 4 4h19a4 4 0 0 0 4-4v-6.5c4.4-2.8 7.5-7.4 7.5-14C53 18.6 44.7 10 32 10z' fill='%23fff8ec'/%3E%3Cellipse cx='23.5' cy='31' rx='5.5' ry='6.5' fill='%231a1206'/%3E%3Cellipse cx='40.5' cy='31' rx='5.5' ry='6.5' fill='%231a1206'/%3E%3Ccircle cx='25.5' cy='28.5' r='2' fill='%23fff'/%3E%3Ccircle cx='42.5' cy='28.5' r='2' fill='%23fff'/%3E%3Cellipse cx='16' cy='40' rx='3.5' ry='2.2' fill='%23ff8fa3' opacity='.8'/%3E%3Cellipse cx='48' cy='40' rx='3.5' ry='2.2' fill='%23ff8fa3' opacity='.8'/%3E%3Cpath d='M28.5 43.5q3.5 3 7 0' stroke='%231a1206' stroke-width='2.4' fill='none' stroke-linecap='round'/%3E%3Cpath d='M27 54v-5M32 54v-5M37 54v-5' stroke='%23e8d9bf' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" sizes="any" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f99e1a'/%3E%3Cpath fill='%2311151d' d='M16 4C8.5 4 4 8.6 4 15v2q0 5 6 6v3q0 2 2 2h1v-4h2v4h2v-4h2v4h1q2 0 2-2v-3q6-1 6-6v-2C28 8.6 23.5 4 16 4Z'/%3E%3Ccircle cx='11' cy='16' r='3.6' fill='%23f99e1a'/%3E%3Cpath d='M18 11.5 25 16l-7 4.5Z' fill='%23fff8ec'/%3E%3C/svg%3E">
 <style>
 :root {
   --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a;
@@ -118,9 +118,9 @@ table.sess td.n, table.sess th.n { text-align: right; }
 
 /* Player */
 /* Player: video edge to edge, a slim details strip on the right. */
-.sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 30; display: flex; align-items: flex-start;
+.dialog { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 30; display: flex; align-items: flex-start;
   justify-content: center; padding: 5vh 16px; overflow: auto; }
-.sheet[hidden] { display: none; }
+.dialog[hidden] { display: none; }
 .sheet-box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; width: min(860px, 100%); padding: 16px 22px 22px; }
 .sheet-box h2 { margin: 0; font-size: 20px; }
 .sheet-box h3 { margin: 22px 0 6px; font-size: 15px; }
@@ -221,7 +221,7 @@ table.sess td.n, table.sess th.n { text-align: right; }
 <div id="toast"></div>
 <main id="main"><div class="empty">Loading…</div></main>
 
-<div class="sheet" id="settings" hidden>
+<div class="dialog" id="settings" hidden>
   <div class="sheet-box">
     <div class="sheet-head"><h2>Settings</h2><button class="btn" id="settings-close" title="Close (Esc)">✕</button></div>
 
