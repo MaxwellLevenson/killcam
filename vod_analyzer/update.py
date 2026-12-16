@@ -1,7 +1,8 @@
 """Newer Killcam releases: tells the page about them, and installs one on request.
 
 Only the packaged Killcam.exe checks (from source you'd `git pull`). It asks GitHub for the
-latest release at most every 6 hours, in the background; offline or any error just means no
+latest release every 5 minutes, in the background, and when the page's refresh button or
+"Update now" is clicked (so it never installs a version that is no longer the newest); offline or any error just means no
 notice. Set KILLCAM_NO_UPDATE_CHECK=1 to turn it off.
 
 "Update now" downloads the release's KillcamSetup.exe, checks its size and SHA-256 against
@@ -28,7 +29,7 @@ from . import __version__, proc
 REPO = "MaxwellLevenson/killcam"
 LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 INSTALLER = "KillcamSetup.exe"  # asset name packaging/release.ps1 uploads
-EVERY = 6 * 3600
+EVERY = 5 * 60  # GitHub allows 60 requests an hour without a login
 
 _lock = threading.Lock()
 _checked = 0.0
@@ -51,7 +52,8 @@ def _get(url: str, timeout: float):
         "Accept": "application/vnd.github+json", "User-Agent": f"Killcam/{__version__}"}), timeout=timeout)
 
 
-def _check() -> None:
+def _check() -> bool:
+    """Ask GitHub now. False if it couldn't be reached (what was known before is kept)."""
     global _latest
     try:
         with _get(LATEST_API, 10) as r:
@@ -59,7 +61,7 @@ def _check() -> None:
         tag = str(rel.get("tag_name", ""))
         if _parse(tag) <= _parse(__version__):
             _latest = None
-            return
+            return True
         asset = next((a for a in rel.get("assets", []) if a.get("name") == INSTALLER), None)
         digest = str((asset or {}).get("digest") or "")
         _latest = {
@@ -68,8 +70,28 @@ def _check() -> None:
             "installer": asset and {"url": asset["browser_download_url"], "size": int(asset.get("size") or 0),
                                     "sha256": digest.split(":", 1)[1] if digest.startswith("sha256:") else None},
         }
+        return True
     except Exception:  # offline, rate-limited, GitHub down: try again next time
-        pass
+        return False
+
+
+def check_now() -> dict:
+    """The page's refresh button: check right away and say what was found."""
+    global _checked
+    if not enabled():
+        return {"ok": False, "message": "Only the packaged Killcam.exe checks for updates.", "update": None}
+    if status and status["state"] != "error":
+        return {"ok": False, "message": status["message"], "update": available()}
+    with _lock:
+        _checked = time.time()
+    ok = _check()
+    if not ok:
+        msg = "Couldn't reach GitHub to check for updates. Try again in a few minutes."
+    elif _latest:
+        msg = f"Killcam {_latest['version']} is out."
+    else:
+        msg = f"You have the newest version, {__version__}."
+    return {"ok": ok, "message": msg, "update": available()}
 
 
 def available() -> dict | None:
@@ -88,8 +110,11 @@ def available() -> dict | None:
             "can_install": bool(_latest.get("installer")), "status": status}
 
 
-def install(exit_app) -> str:
-    """Download and start the installer in the background; `exit_app()` is called once it runs.
+def install(before, exit_app, quiet: bool = False) -> str:
+    """Download and start the installer in the background. `before()` is called just before it
+    starts (finish work, save what the next Killcam needs) and returns a function that undoes that
+    if it can't start; `exit_app()` is called once it runs. `quiet`: no progress window, so a
+    running game keeps the focus. OBS and Overwatch aren't touched: only Killcam restarts.
     Returns a message for the page. Raises RuntimeError if there's nothing to install."""
     global status
     rel = _latest
@@ -99,11 +124,11 @@ def install(exit_app) -> str:
         if status and status["state"] in ("downloading", "installing"):
             return "The update is already on its way."
         status = {"state": "downloading", "pct": 0, "message": f"Downloading Killcam {rel['version']}…"}
-    threading.Thread(target=_download_and_run, args=(rel, exit_app), daemon=True).start()
+    threading.Thread(target=_download_and_run, args=(rel, before, exit_app, quiet), daemon=True).start()
     return status["message"]
 
 
-def _download_and_run(rel: dict, exit_app) -> None:
+def _download_and_run(rel: dict, before, exit_app, quiet: bool) -> None:
     global status
     inst = rel["installer"]
     dest = Path(tempfile.gettempdir()) / "Killcam-update" / f"KillcamSetup-{rel['version']}.exe"
@@ -125,8 +150,13 @@ def _download_and_run(rel: dict, exit_app) -> None:
         os.replace(tmp, dest)
         status = {"state": "installing", "pct": 100,
                   "message": f"Installing Killcam {rel['version']}… Killcam restarts by itself in a minute."}
-        proc.launch([str(dest), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"],
-                    creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP, close_fds=True)
+        undo = before()
+        try:
+            proc.launch([str(dest), "/VERYSILENT" if quiet else "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RELAUNCH=1"],
+                        creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP, close_fds=True)
+        except OSError:
+            undo()
+            raise
         time.sleep(2)  # let the page see "installing" before this process goes away
         exit_app()
     except Exception as e:

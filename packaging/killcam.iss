@@ -5,6 +5,7 @@
 ; %LOCALAPPDATA%\Killcam (clips, library, caches), which the uninstaller also leaves alone.
 ;
 ; Killcam's "Update now" runs it as:  KillcamSetup.exe /SILENT /SUPPRESSMSGBOXES /NORESTART /RELAUNCH=1
+; (/VERYSILENT, no window at all, while Overwatch is running.)
 ; /SILENT shows only a progress window, and /RELAUNCH=1 starts Killcam again when it's done.
 
 #ifndef AppVersion
@@ -45,7 +46,9 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; Killcam must not be running while its files are replaced: close it (an update closes itself first).
+; Only Killcam and the ffmpeg it runs, whatever else has files open here: never OBS mid-recording.
 CloseApplications=force
+CloseApplicationsFilter=Killcam.exe,ffmpeg*.exe
 RestartApplications=no
 
 [Tasks]
@@ -65,8 +68,9 @@ Name: "{group}\Killcam setup (OBS and Overwatch)"; Filename: "{app}\Setup Killca
 [Run]
 ; The Play shortcut is made by Killcam itself, so it gets Overwatch's icon and the right command.
 Filename: "{app}\{#AppExe}"; Parameters: "shortcut"; Flags: runhidden; Tasks: playshortcut; StatusMsg: "Creating the desktop shortcut..."
-; After an in-app update: start Killcam again (the open page reconnects to it).
-Filename: "{app}\{#AppExe}"; Parameters: "ui --no-browser"; Flags: nowait; Check: Relaunch
+; After an in-app update: start Killcam again (the open page reconnects to it). Minimized, so its
+; console doesn't take the focus from a running game.
+Filename: "{app}\{#AppExe}"; Parameters: "ui --no-browser"; Flags: nowait runminimized; Check: Relaunch
 ; Interactive installs: offer setup the first time, and to open Killcam.
 Filename: "{app}\Setup Killcam.cmd"; WorkingDir: "{app}"; Description: "Set up OBS recording for Killcam (recommended the first time)"; Flags: postinstall shellexec skipifsilent; Check: not IsUpgrade
 Filename: "{app}\{#AppExe}"; Description: "Open Killcam"; Flags: postinstall nowait skipifsilent

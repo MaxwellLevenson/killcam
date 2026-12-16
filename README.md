@@ -31,7 +31,7 @@ To look at your deaths, open http://127.0.0.1:8765 or start **Killcam** from the
 
 Clips and caches go to `%LOCALAPPDATA%\Killcam` (clips take a few GB per long session). From a terminal, `Killcam.exe` takes the same commands as `python -m vod_analyzer`, e.g. `Killcam.exe ui --videos-dir D:\Recordings`. AI tagging works if Ollama is installed (see below) or `ANTHROPIC_API_KEY` is set. Reading the rank screen uses Windows' own OCR, which needs the English language pack (there by default on English Windows).
 
-**Updating.** When a new release is out, **Update now** shows at the top of the page (Killcam checks GitHub every few hours; set `KILLCAM_NO_UPDATE_CHECK=1` to turn that off; **What's new** opens the release notes). Click it: Killcam downloads the new installer, checks it against the release, closes, installs it with just a progress window, and starts again by itself; the open page reloads on the new version. It won't update during a match, or while Killcam is waiting to stop a recording it started (update after you quit Overwatch). Your clips, edits and settings are kept. You can also just run a newer KillcamSetup.exe over the installed one. Hover the Killcam logo to see your version.
+**Updating.** When a new release is out, **Update now** shows at the top of the page (Killcam checks GitHub every 5 minutes; set `KILLCAM_NO_UPDATE_CHECK=1` to turn that off; **What's new** opens the release notes). To check right away, click **↻** next to it, or **Check for updates** in Settings. **Update now** also checks again first, so you always get the newest version. Click it: Killcam downloads the new installer, checks it against the release, closes, installs it with just a progress window, and starts again by itself; the open page reloads on the new version. You can update while OBS is recording and Overwatch is open: only Killcam restarts, the recording carries on, and it still stops by itself when you quit Overwatch if Killcam started it. Deaths during the update show up after it. In a match it warns you first, since the download may cause some lag. Your clips, edits and settings are kept. You can also just run a newer KillcamSetup.exe over the installed one. Hover the Killcam logo to see your version.
 
 **Uninstalling:** Windows Settings → Apps → Killcam. That removes the program, its Start menu entries and the Play shortcut; your clips and library in `%LOCALAPPDATA%\Killcam` stay (delete that folder too if you want them gone). Your OBS recordings are never touched.
 
@@ -101,7 +101,7 @@ Stopping, or starting while OBS is already open, uses OBS's built-in WebSocket s
 **Settings** (⚙ at the top) has:
 - **Recordings:** every recording in your videos folder with its size, and a checkbox to delete it. OBS recordings are big (several GB an hour) and your clips are small, so once a recording is processed you can delete it and keep its clips, edits and tags. Only recordings Killcam has finished with can be selected: not one OBS is still writing, not one whose live clips are still being finished, and not other videos it never processed. A note warns if some of its deaths aren't AI-tagged yet, since they can't be tagged without the recording. **Select older than N days** and **Select all that can be deleted** help clear space; deleting is permanent (not the Recycle Bin) and frees the space right away. Its scan caches in `output\` go too.
 - **AI tagging** on or off (the same as clicking the AI tagging pill).
-- **About:** your version.
+- **About:** your version, and **Check for updates**.
 
 Click a clip to play it. Move the mouse over the video to show ‹ › arrows at its left and right edges for flipping to the previous / next clip (they fade out after 2 seconds). You can correct or fill in the hero, map, killer and a note, and edits are kept across rescans.
 
@@ -196,6 +196,12 @@ Killcam is under the [PolyForm Strict License 1.0.0](LICENSE.md): free for any n
 - Scan very long recordings without blocking live mode: a full scan of a 10-hour recording holds up live passes for about an hour.
 
 ## Feature log
+
+### 0.1.7 (2026-12-15)
+
+- 2026-12-15: **Update now** works while OBS is recording and Overwatch is open, without restarting either; the recording still stops by itself when Overwatch closes.
+- 2026-12-15: New versions are noticed within 5 minutes instead of 6 hours; **↻** and Settings → **Check for updates** check right away, and **Update now** always installs the newest version.
+- 2026-12-15: Fixed mistake tags going to the wrong death, and Next skipping one, when tagging with the "Not tagged yet" filter on.
 
 ### 0.1.6 (2026-12-15)
 

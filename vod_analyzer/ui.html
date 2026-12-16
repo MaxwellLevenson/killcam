@@ -246,6 +246,7 @@ table.sess td.n, table.sess th.n { text-align: right; }
 
     <h3>About</h3>
     <p id="set-about"></p>
+    <button class="btn" id="update-check">↻ Check for updates</button>
   </div>
 </div>
 <div class="modal" id="modal">
@@ -281,6 +282,8 @@ table.sess td.n, table.sess th.n { text-align: right; }
 <script>
 const $ = s => document.querySelector(s);
 let LIB = null, VISIBLE = [], CUR = -1;
+let OPEN = null;  // the death in the player, { game, index }: VISIBLE positions shift when the list is redrawn
+const isOpen = d => !!OPEN && d.game === OPEN.game && d.index === OPEN.index;
 
 const fmt = t => { t = Math.max(0, Math.floor(t)); const m = Math.floor(t / 60), s = t % 60;
   return m >= 60 ? `${Math.floor(m/60)}:${String(m%60).padStart(2,"0")}:${String(s).padStart(2,"0")}` : `${m}:${String(s).padStart(2,"0")}`; };
@@ -377,7 +380,9 @@ function render() {
   const fh = $("#f-hero").value, fm = $("#f-map").value, fk = $("#f-killer").value, q = $("#f-q").value.trim().toLowerCase();
   const fr = $("#f-result").value;
   const gameOk = g => !fr || g.result === fr;
-  const match = (d, g) => gameOk(g) && (!fh || val(d, "hero") === fh) && (!fm || (known(val(d, "map")) ? val(d, "map") : g.map) === fm) &&
+  // The death in the player stays listed even if an edit means it no longer matches the filters
+  // (e.g. tagging it under "Not tagged yet"), so Prev/Next and further edits stay on the right one.
+  const match = (d, g) => isOpen(d) || gameOk(g) && (!fh || val(d, "hero") === fh) && (!fm || (known(val(d, "map")) ? val(d, "map") : g.map) === fm) &&
     (!fk || val(d, "killed_by") === fk) &&
     (!fmi || (fmi === "-" ? !tagsOf(d).length : tagsOf(d).includes(fmi))) &&
     (!q || ["hero","map","killed_by","summary","note"].some(k => String(val(d, k)).toLowerCase().includes(q)) ||
@@ -578,6 +583,7 @@ function open(i) {
   if (i < 0 || i >= VISIBLE.length) return;
   CUR = i;
   const { d, g } = VISIBLE[i];
+  OPEN = { game: d.game, index: d.index };
   const v = $("#player");
   v.poster = `/clips/${encodeURI(d.poster)}`;
   v.src = `/clips/${encodeURI(d.clip)}`;
@@ -595,7 +601,7 @@ function open(i) {
   lastT = 0;
   $("#modal").classList.add("open");
 }
-function close() { $("#player").pause(); $("#modal").classList.remove("open"); CUR = -1; }
+function close() { $("#player").pause(); $("#modal").classList.remove("open"); CUR = -1; OPEN = null; render(); }
 
 // ---- playback controls ----
 // The death is at (t - clip_start) seconds into the clip. Clips run on a few seconds past it
@@ -759,12 +765,11 @@ async function saveOverride(body) {
   const saved = await r.json();
   const rec = LIB.games[d.game];
   rec.deaths[rec.deaths.findIndex(x => x.index === d.index)] = saved;
-  const keep = CUR;
   render();
-  // Re-point the open player at the refreshed entry without restarting the video.
-  const j = VISIBLE.findIndex(x => x.d.game === d.game && x.d.index === d.index);
-  CUR = j >= 0 ? j : keep;
-  if (CUR >= 0 && CUR < VISIBLE.length) renderTags();
+  // Re-point the player at the refreshed entry of whatever is open now (you may have moved on or
+  // closed it while this was saving), without restarting the video.
+  CUR = VISIBLE.findIndex(x => isOpen(x.d));
+  if (CUR >= 0) { syncNav(CUR); renderTags(); }
 }
 const FIELDS = { "#e-hero": "hero", "#e-map": "map", "#e-killer": "killed_by", "#e-note": "note" };
 for (const [sel, k] of Object.entries(FIELDS)) {
@@ -784,9 +789,8 @@ async function load() {
   LIB_TEXT = text; LIB = JSON.parse(text);
   if (CUR < 0) return render();
   // Player open: redraw behind it and keep pointing at the same clip, so new clips are reachable with Next.
-  const { d } = VISIBLE[CUR];
   render();
-  const j = VISIBLE.findIndex(x => x.d.game === d.game && x.d.index === d.index);
+  const j = VISIBLE.findIndex(x => isOpen(x.d));
   if (j >= 0) { CUR = j; syncNav(j); }
   else close();  // the clip was removed by the rescan
 }
@@ -874,6 +878,18 @@ $("#envwarn").addEventListener("click", e => { if (e.target.id === "obsctl") obs
 // "Update now" downloads and runs the installer; the server exits, and the installer starts
 // Killcam again. The page keeps polling and reloads once the new version answers.
 let VERSION = null, UPDATING = false;
+async function checkUpdate() {  // asks GitHub now; returns the answer
+  for (const b of document.querySelectorAll("#update-check, #update-refresh, #update-now")) b.disabled = true;
+  try { return await (await fetch("/api/update/check", { method: "POST" })).json(); }
+  catch { return { ok: false, message: "Couldn't reach Killcam.", update: null }; }
+  finally { for (const b of document.querySelectorAll("#update-check, #update-refresh, #update-now")) b.disabled = false; }
+}
+async function refreshUpdate() {
+  const r = await checkUpdate();
+  toast(r.message);
+  if (r.ok) renderUpdate({ version: VERSION, update: r.update });
+}
+$("#update-check").onclick = refreshUpdate;
 function renderUpdate(s) {
   if (s.version) {
     $("#brand").title = `Killcam ${s.version}`;
@@ -891,14 +907,23 @@ function renderUpdate(s) {
     return;
   }
   el.title = st ? st.message : `You have Killcam ${s.version}. Killcam ${u.version} is out.`;
-  el.innerHTML = (u.can_install
+  const html = (u.can_install
       ? `<button class="pill warn" id="update-now" type="button">${st ? "Update failed: try again" : `Update now: ${esc(u.version)}`}</button> `
       : "") +
-    `<a class="pill warn" href="${esc(u.url)}" target="_blank" rel="noopener">${u.can_install ? "What's new" : `Update available: ${esc(u.version)}`}</a>`;
+    `<a class="pill warn" href="${esc(u.url)}" target="_blank" rel="noopener">${u.can_install ? "What's new" : `Update available: ${esc(u.version)}`}</a> ` +
+    `<button class="pill warn" id="update-refresh" type="button" title="Check for a newer version now" aria-label="Check for a newer version now">↻</button>`;
+  if (el.dataset.html === html && $("#update-refresh")) return;  // unchanged: keep the buttons (and a click in progress)
+  el.innerHTML = html; el.dataset.html = html;
+  $("#update-refresh").onclick = refreshUpdate;
   const b = $("#update-now");
   if (b) b.onclick = async () => {
-    if (!confirm(`Update Killcam to ${u.version}?\n\nKillcam closes, installs the update and starts again by itself ` +
-                 "(about a minute). Your clips and edits are kept.")) return;
+    // Check again first: a newer release may have come out since the button appeared.
+    const now = await checkUpdate();
+    if (!now.ok || !now.update) { toast(now.message); return; }
+    if (!confirm(`Update Killcam to ${now.update.version}?\n\nKillcam closes, installs the update and starts again by itself ` +
+                 "(about a minute). Your clips and edits are kept." +
+                 (now.recording ? "\n\nOBS keeps recording and Overwatch keeps running. Deaths during the update show up after it." : "") +
+                 (now.in_match ? "\n\nYou're in a match: the download and install may cause some lag. Wait for the menus if that matters." : ""))) return;
     b.disabled = true;
     try {
       const r = await (await fetch("/api/update", { method: "POST" })).json();
@@ -931,7 +956,7 @@ function renderSettingsMisc() {
   $("#set-ai-note").textContent = who
     ? `Uses ${who}, only while you're out of a match. Turn it off to stop it running (the same as clicking the AI tagging pill at the top); untagged deaths get tagged once you turn it back on.`
     : "No AI tagger is available: install Ollama with a vision model (see README) or set ANTHROPIC_API_KEY.";
-  $("#set-about").textContent = `Killcam ${VERSION || ""}`.trim() + ". Killcam.exe checks for new versions every few hours and offers them at the top of the page.";
+  $("#set-about").textContent = `Killcam ${VERSION || ""}`.trim() + ". Killcam.exe checks for new versions every 5 minutes and offers them at the top of the page.";
 }
 async function loadRecordings() {
   const r = await (await fetch("/api/recordings")).json();

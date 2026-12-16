@@ -87,10 +87,18 @@ class _Build:
         self.log: list[str] = []
         self.notes: list[tuple[float, str]] = []  # (when, message) from note()
         self._lock = threading.Lock()
+        self.closing = False  # an update is about to replace Killcam: start nothing new
+
+    def wind_down(self, timeout: float = 30.0) -> None:
+        """Start no more scans, and let the running one finish (e.g. the clip it's cutting)."""
+        self.closing = True
+        end = time.time() + timeout
+        while self.running and time.time() < end:
+            time.sleep(0.2)
 
     def start(self, live_only: bool = False) -> bool:
         with self._lock:
-            if self.running:
+            if self.running or self.closing:
                 return False
             self.running, self.live_only = True, live_only
             if not live_only and not self.more:  # a scan carrying on keeps its log
@@ -131,6 +139,7 @@ class _Env:
         self.auto_stop = False
         self.saw_game = False
         self._gone = 0
+        self._take_over()
         self.refresh()
         threading.Thread(target=self._loop, daemon=True).start()
 
@@ -163,6 +172,30 @@ class _Env:
                     self.log("Overwatch closed: " + obs.stop_recording())
                 except obs.ObsError as e:
                     self.log(f"Overwatch closed, but the recording couldn't be stopped: {e}")
+
+    # An update restarts Killcam while OBS and Overwatch keep running. The old Killcam leaves a note
+    # that it was going to stop the recording, and the new one takes that over.
+    HANDOVER_MAX_AGE = 3600.0
+
+    @property
+    def _handover(self) -> Path:
+        return self.opts.clips_root / "handover.json"
+
+    def hand_over(self) -> None:
+        if self.auto_stop:
+            self._handover.write_text(json.dumps({"at": time.time(), "saw_game": self.saw_game}), encoding="utf-8")
+
+    def cancel_hand_over(self) -> None:
+        self._handover.unlink(missing_ok=True)
+
+    def _take_over(self) -> None:
+        try:
+            h = json.loads(self._handover.read_text(encoding="utf-8"))
+            self.cancel_hand_over()
+            if time.time() - h["at"] < self.HANDOVER_MAX_AGE:
+                self.auto_stop, self.saw_game = True, bool(h["saw_game"])
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
 
     def arm(self) -> None:
         """Stop the recording Killcam just started once Overwatch closes."""
@@ -272,20 +305,28 @@ def make_handler(opts: library.Options, build: _Build, env: "_Env"):
                             f"freed {res['freed'] / 1e9:.1f} GB. Their clips are kept.")
                 self._json(res)
                 return
-            if path == "/api/update":  # "Update now": download the new installer, run it, exit
+            if path == "/api/update/check":  # refresh button: ask GitHub right away
                 games = library.load(opts.clips_root)["games"].values()
-                if any(g.get("live") and g.get("in_match") for g in games):
-                    self._json({"ok": False, "message": "You're in a match: update after it."})
-                elif env.auto_stop:
-                    self._json({"ok": False, "message": "Killcam is waiting to stop your OBS recording when Overwatch "
-                                                         "closes. Update once you've quit Overwatch."})
-                else:
-                    try:
-                        msg = update.install(lambda: os._exit(0))
-                        env.log(msg)
-                        self._json({"ok": True, "message": msg})
-                    except RuntimeError as e:
-                        self._json({"ok": False, "message": str(e)})
+                o = env.data.get("obs") or {}
+                self._json({**update.check_now(), "recording": bool(o.get("recording")),
+                            "in_match": bool(o.get("game")) and any(g.get("live") and g.get("in_match") for g in games)})
+                return
+            if path == "/api/update":  # "Update now": download the new installer, run it, exit
+                def before():
+                    build.wind_down()
+                    env.hand_over()
+
+                    def undo():
+                        build.closing = False
+                        env.cancel_hand_over()
+                    return undo
+
+                try:
+                    msg = update.install(before, lambda: os._exit(0), quiet=bool((env.data.get("obs") or {}).get("game")))
+                    env.log(msg)
+                    self._json({"ok": True, "message": msg})
+                except RuntimeError as e:
+                    self._json({"ok": False, "message": str(e)})
                 return
             if path == "/api/tagging":  # the page's AI tagging switch: {"paused": true|false}
                 length = int(self.headers.get("Content-Length") or 0)
