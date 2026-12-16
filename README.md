@@ -121,6 +121,8 @@ Click a clip to play it. Move the mouse over the video to show ‹ › arrows at
 
 The speed, kill cam and loop settings are remembered. Mistake tags show on the clip cards, can be filtered on ("Not tagged yet" finds deaths left to review), and feed the stats.
 
+**Video flickers, is black or stutters?** Open the clip, let the problem happen, then click **Save debug info** at the bottom right of the player. After about 10 to 20 seconds it saves a text file to your downloads to send with a bug report. It checks every frame of the clip and of the same part of the OBS recording, and its **Result** line says where the flicker starts: the OBS recording, Killcam's clip, or playback in the browser. It also lists your browser, graphics card, screen, OBS settings and the relevant lines of OBS's log. Your Windows user folder is left out of paths, and nothing is sent anywhere. Make it before deleting the recording, and outside a match, or the recording can't be checked.
+
 **Stats** (toggle at the top): your win–loss record, deaths per game (also split into wins and losses), the median time between deaths within a game, how many deaths you've tagged, bar lists of your mistakes, who kills you, the hero you were playing and the map, and a table of sessions with each game's deaths. The filters apply to the stats too, e.g. pick a hero to see only those deaths. New recordings are picked up automatically every 30 seconds (`--rescan-every 0` turns this off), and "Scan for new recordings" starts a scan right away. A recording OBS is still writing is processed live if OBS records to **Fragmented MP4** or MKV (Settings → Output → Recording Format): while it records, the UI checks it every second and only reads what OBS has added, so a death shows up a few seconds after it happens, in a session marked **Live**. Live clips appear right away as a quick copy (it may start a second or so early); once the kill cam after the death is recorded, the clip is re-encoded at 720p (about 10 seconds, at low priority so the game comes first), which plays smoothly while you're still in the match. Every clip is recut exactly, at full quality, once you stop recording. For the shortest delay, set OBS's recording **Keyframe Interval** to 1s (Settings → Output → Advanced → Recording): OBS writes the file in keyframe-sized chunks, so the default (about 4s) adds that much delay. A plain MP4 can't be read until recording stops, so it is skipped until then.
 
 **Never while you're in a match:** with Overwatch running, older recordings are only scanned in the menus. Killcam knows you're in a match from the recording OBS is writing (your HUD seen in the last 45 seconds, no VICTORY!/DEFEAT since). If Overwatch is running but isn't being recorded, it can't tell the menus from a match, so it waits until you quit. A long recording is scanned in 20-second slices, saved after each one, so a match starting mid-scan stops it within a few seconds (plus up to one slice) and it carries on from there later. The recording you're playing in is always processed live, so new deaths still show up during a match.
@@ -168,9 +170,10 @@ Claude also flags reviews where the frames don't show a real death (`possibly no
 
 ```powershell
 .\.venv\Scripts\python -m tests.test_detect
+.\.venv\Scripts\python -m tests.test_debug
 ```
 
-Builds a synthetic video with two grey "death" stretches and a black fade, and checks the detector finds exactly the two deaths.
+Builds a synthetic video with two grey "death" stretches and a black fade, and checks the detector finds exactly the two deaths. `test_debug` does the same for the debug report's flicker check.
 
 ## License
 
@@ -194,12 +197,21 @@ Killcam is under the [PolyForm Strict License 1.0.0](LICENSE.md): free for any n
 
 ## Feature log
 
+### 0.1.6 (2026-12-15)
+
+- 2026-12-15: **Save debug info** in the player: a text file for reporting flickering, black or stuttering video, which checks whether the problem is in the recording, the clip or the browser.
+
+### 0.1.5 (2026-12-13)
+
 - 2026-12-13: Overwatch installed through Steam is found, and the Play shortcut launches it through Steam.
 - 2026-12-13: Fixed clips cut while a recording is still going playing black video with sound.
 - 2026-12-12: Updated the Killcam browser tab icon with a skull and a play button.
 - 2026-12-12: Clips cut during a match are re-encoded at 720p once complete, so they play without the video freezing while the audio runs on.
 - 2026-12-12: Fixed the player showing black instead of the clip (broken since Settings was added).
 - 2026-12-12: Starting Killcam says why it can't start (another Killcam already running, port taken, wrong Python) instead of seeming to start while an old copy keeps answering. New `run.cmd` launcher for running from source.
+
+### 0.1.4 (2026-12-08)
+
 - 2026-12-08: **Settings** (⚙): delete old recordings and keep their clips, AI tagging switch, version.
 - 2026-12-08: Windows installer (KillcamSetup.exe) with Start menu entries, uninstall, and one-click **Update now** in the page.
 - 2026-12-08: OBS and Battle.net started from Killcam.exe no longer load DLLs from Killcam's folder (which locked it, so it couldn't be updated).
@@ -210,6 +222,9 @@ Killcam is under the [PolyForm Strict License 1.0.0](LICENSE.md): free for any n
 - 2026-12-08: Deaths with a quick respawn where you held Tab (dark scoreboard) while dead are no longer missed, and one death can no longer be counted twice. Every recording is checked again once.
 - 2026-12-08: No more `[mov,mp4,...] partial file` lines in the console while a recording is still being written.
 - 2026-12-08: Battle.net and Overwatch are found wherever they're installed (any drive or folder), not only in `C:\Program Files (x86)`.
+
+### 0.1.3 and earlier
+
 - 2026-12-07: Older recordings are never scanned while you're in a match, only in the menus or after you quit; long scans work in 20-second slices so live clips keep coming.
 - 2026-12-07: OBS/game messages (e.g. "Overwatch closed: Recording stopped.") stay in the page log for 10 minutes instead of being cleared by the next scan.
 - 2026-12-07: The Play shortcut (`play`) now opens Killcam in the browser too.

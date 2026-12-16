@@ -4,7 +4,7 @@ import os
 
 # This build's version. Bump it for each release and tag the release v<version>: the packaged
 # app compares it with GitHub's latest release to show "Update available" (see update.py).
-__version__ = "0.1.5"
+__version__ = "0.1.6"
 
 
 def _quiet_ffmpeg() -> None:

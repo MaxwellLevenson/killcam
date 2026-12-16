@@ -33,7 +33,7 @@ button.pill:not(:disabled):hover { filter: brightness(1.3); }
 #envwarn { max-width: 1400px; margin: 0 auto; padding: 0 24px 10px; color: #f5c26b; font-size: 13px; display: none; white-space: pre-line; }
 #envwarn .btn { padding: 1px 8px; font-size: 12px; margin-left: 6px; }
 .btn.rec { color: var(--red); border-color: #5a2525; }
-#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line);
+#toast { z-index: 40; position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line);
   border-radius: 8px; padding: 8px 14px; z-index: 30; display: none; max-width: 80vw; }
 .btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; cursor: pointer; }
 .btn:hover { border-color: #444b5a; }
@@ -272,6 +272,7 @@ table.sess td.n, table.sess th.n { text-align: right; }
         <button class="btn" id="next">Next →</button>
       </div>
       <div class="kbd">← / → clips · Space play · , . frame step<br>[ ] speed · \ normal speed · Esc close<br>Edits save automatically</div>
+      <button class="btn" id="p-debug" title="Video flickering, black or stuttering? Saves a text file about this clip to send along with a bug report: frame checks of the clip and the recording, browser, graphics card and OBS details. Nothing is sent anywhere.">Save debug info</button>
     </div>
   </div>
 </div>
@@ -642,6 +643,52 @@ function step(frames) { const v = $("#player"); v.pause(); v.currentTime = Math.
   v.requestVideoFrameCallback ? v.requestVideoFrameCallback(tick) : setTimeout(tick, 30);
   setRate(RATE, false); setKillcam(KILLCAM); setLoop(LOOP);
 }
+
+// ---- debug info: a text file about the open clip, for "the video flickers" reports ----
+const PLAY_EVENTS = {};  // what the video element did since this clip was opened
+for (const n of ["loadstart", "playing", "waiting", "stalled", "seeking", "error", "resize"])
+  $("#player").addEventListener(n, () => {
+    if (n === "loadstart") for (const k in PLAY_EVENTS) delete PLAY_EVENTS[k];
+    PLAY_EVENTS[n] = (PLAY_EVENTS[n] || 0) + 1;
+  });
+async function playbackInfo() {
+  const v = $("#player"), q = v.getVideoPlaybackQuality?.(), info = {
+    browser: navigator.userAgent,
+    video: `${v.videoWidth}x${v.videoHeight} shown at ${v.clientWidth}x${v.clientHeight}`,
+    "played frames": q ? `${q.totalVideoFrames}, dropped ${q.droppedVideoFrames}` : "unknown",
+    state: { time: v.currentTime, rate: v.playbackRate, paused: v.paused, loop: v.loop, killcam: KILLCAM, ready: v.readyState, error: v.error && v.error.message },
+    events: { ...PLAY_EVENTS },
+    screen: `${screen.width}x${screen.height}, scale ${devicePixelRatio}, HDR ${matchMedia("(dynamic-range: high)").matches ? "on" : "off"}`,
+    "elements added next to the video": [...$(".stage").children].filter(e => !e.id).map(e => `${e.tagName}.${e.className}`),
+  };
+  try {
+    const gl = document.createElement("canvas").getContext("webgl"), x = gl.getExtension("WEBGL_debug_renderer_info");
+    info.graphics = gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  } catch { info.graphics = "no WebGL (hardware acceleration may be off)"; }
+  try {
+    const c = await navigator.mediaCapabilities.decodingInfo({ type: "file", video: { contentType: 'video/mp4; codecs="avc1.64002a"',
+      width: v.videoWidth || 1920, height: v.videoHeight || 1080, bitrate: 2e7, framerate: 60 } });
+    info["H.264 decoding"] = { supported: c.supported, smooth: c.smooth, hardware: c.powerEfficient };
+  } catch {}
+  if (!document.hidden) info["screen refresh"] = await new Promise(done => {
+    let n = 0, t0; const f = t => { t0 ??= t; n++ < 60 ? requestAnimationFrame(f) : done(`${Math.round(60000 / (t - t0))} Hz`); };
+    requestAnimationFrame(f);
+  });
+  return info;
+}
+$("#p-debug").onclick = async () => {
+  const b = $("#p-debug"), { d } = VISIBLE[CUR];
+  b.disabled = true; b.textContent = "Checking frames…";
+  try {
+    const r = await fetch(`/api/debug/${encodeURIComponent(d.game)}/${d.index}`, { method: "POST", body: JSON.stringify(await playbackInfo()) });
+    if (!r.ok) throw new Error(`error ${r.status}`);
+    const url = URL.createObjectURL(new Blob([(await r.json()).text], { type: "text/plain" }));
+    const a = Object.assign(document.createElement("a"), { href: url, download: `killcam-debug ${d.game} death ${d.index}.txt` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast("Debug info saved to your downloads.");
+  } catch (e) { toast("Couldn't save debug info: " + e.message); }
+  b.disabled = false; b.textContent = "Save debug info";
+};
 
 // ---- mistake tags ----
 function renderTags() {

@@ -12,6 +12,11 @@ review UI (`python -m vod_analyzer ui`, http://127.0.0.1:8765). Python package i
   describes the app as it is now.
 - Log each change in the **Feature log** at the end of `README.md`: one line,
   newest first, `YYYY-MM-DD: what changed`.
+- The **Feature log** is the changelog. When pushing changes for a new release, update it first:
+  check that every user-facing change since the last release has a line, and put a
+  `### <version> (YYYY-MM-DD)` heading above those lines, matching `__version__`. After
+  `release.ps1` publishes, put the same lines in the GitHub release notes
+  (`gh release edit v<version> --notes-file <file>`): the app's **What's new** link opens them.
 - Ideas not built yet go in **Ideas / backlog** in `README.md`. Move an item out of the
   backlog when it is built.
 
@@ -22,6 +27,7 @@ review UI (`python -m vod_analyzer ui`, http://127.0.0.1:8765). Python package i
 - Edits to `ui.html` reload open pages by themselves. Edits to Python files need a
   restart of the UI server.
 - Detector test: `.\.venv\Scripts\python -m tests.test_detect` (no pytest installed).
+  Debug report test: `.\.venv\Scripts\python -m tests.test_debug`.
 - Recordings live in `%USERPROFILE%\Videos` (and `Videos\OBS`) (OBS, Fragmented MP4). Treat them as read-only.
 - Caches: `output\<recording>\scan.npz` (health-bar scan plus VICTORY!/DEFEAT/summary-screen
   scores `res_*`), `output\<recording>\confirmed.json` (death-banner checks),

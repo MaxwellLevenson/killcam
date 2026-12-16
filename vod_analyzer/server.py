@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-from . import __version__, library, obs, update
+from . import __version__, debug, library, obs, update
 
 UI_FILE = Path(__file__).parent / "ui.html"
 REPO_DIR = Path(__file__).resolve().parent.parent  # when run from source
@@ -297,6 +297,16 @@ def make_handler(opts: library.Options, build: _Build, env: "_Env"):
                 library.set_tagging_paused(opts.clips_root, paused)
                 env.log("AI tagging paused." if paused else "AI tagging resumed.")
                 self._json({"ok": True, "paused": paused})
+                return
+            if m := re.fullmatch(r"/api/debug/(.+)/(\d+)", path):  # "Save debug info" in the player
+                length = int(self.headers.get("Content-Length") or 0)
+                try:
+                    page = json.loads(self.rfile.read(length) or b"{}")
+                    self._json({"text": debug.report(opts, m.group(1), int(m.group(2)), page, build.log)})
+                except (KeyError, StopIteration):
+                    self.send_error(404)
+                except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+                    self.send_error(400)
                 return
             m = re.fullmatch(r"/api/death/(.+)/(\d+)", path)
             if not m:
